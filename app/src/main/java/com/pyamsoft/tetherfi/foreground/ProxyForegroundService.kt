@@ -25,6 +25,7 @@ import com.pyamsoft.pydroid.core.LintIgnoreTooGenericExceptionCaught
 import com.pyamsoft.pydroid.core.requireNotNull
 import com.pyamsoft.tetherfi.ObjectGraph
 import com.pyamsoft.tetherfi.core.Timber
+import com.pyamsoft.tetherfi.service.ServiceLauncher
 import com.pyamsoft.tetherfi.service.ServiceScope
 import com.pyamsoft.tetherfi.service.notification.NotificationLauncher
 import com.pyamsoft.tetherfi.wireguard.WireGuardGateway
@@ -34,6 +35,7 @@ internal class ProxyForegroundService internal constructor() : Service() {
 
   @Inject internal lateinit var wireGuardGateway: WireGuardGateway
   @Inject @JvmField internal var serviceScope: ServiceScope? = null
+  @Inject internal lateinit var serviceLauncher: ServiceLauncher
 
   private fun start() {
     serviceScope.requireNotNull().start(service = this, onRun = wireGuardGateway::run)
@@ -80,12 +82,10 @@ internal class ProxyForegroundService internal constructor() : Service() {
     ObjectGraph.ApplicationScope.retrieve(this).plusForeground().create().inject(this)
 
     Timber.d { "Creating service" }
+    serviceLauncher.onForegroundCreated()
     start()
   }
 
-  /**
-   * If the app is in the background, this will not run unless the app sets Battery Optimization off
-   */
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     if (handleServiceCommand(intent)) {
       Timber.d { "Service command was handled!" }
@@ -110,7 +110,8 @@ internal class ProxyForegroundService internal constructor() : Service() {
     super.onDestroy()
     Timber.d { "Destroying service" }
 
-    serviceScope?.cancel()
+    val cleanup = serviceScope?.cancel()
+    serviceLauncher.onForegroundDestroyed(cleanup)
     serviceScope = null
   }
 }
