@@ -33,6 +33,7 @@ fun SettingsEntry(
 ) {
   val component = rememberComposableInjector { SettingsInjector() }
   val appEnvironment = rememberNotNull(component.appEnvironment)
+  val bluetoothAutomation = rememberNotNull(component.bluetoothAutomation)
 
   SettingsScreen(
       modifier = modifier,
@@ -41,7 +42,7 @@ fun SettingsEntry(
       listState = lazyListState,
       bluetoothAutomation =
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
-            { BluetoothAutomationSettings() }
+            { BluetoothAutomationSettings(bluetoothAutomation) }
           } else {
             null
           },

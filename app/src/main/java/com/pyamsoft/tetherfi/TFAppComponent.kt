@@ -35,7 +35,12 @@ import com.pyamsoft.pydroid.core.ThreadEnforcer
 import com.pyamsoft.pydroid.notify.NotifyGuard
 import com.pyamsoft.pydroid.ui.theme.Theming
 import com.pyamsoft.pydroid.util.AppDispatchers
-import com.pyamsoft.tetherfi.automation.BluetoothAutomationController
+import com.pyamsoft.tetherfi.automation.BluetoothAutomationBootReceiver
+import com.pyamsoft.tetherfi.automation.BluetoothAutomationPreferences
+import com.pyamsoft.tetherfi.automation.BluetoothAutomationService
+import com.pyamsoft.tetherfi.automation.BluetoothPollingService
+import com.pyamsoft.tetherfi.automation.DataStoreBluetoothAutomationPreferences
+import com.pyamsoft.tetherfi.automation.bluetoothAutomationMigration
 import com.pyamsoft.tetherfi.behavior.BehaviorAppModule
 import com.pyamsoft.tetherfi.core.CoreAppModule
 import com.pyamsoft.tetherfi.core.InAppRatingPreferences
@@ -111,6 +116,7 @@ private val Context.dataStore: DataStore<Preferences> by
                     )
                   },
               ),
+              bluetoothAutomationMigration(migrationContext.applicationContext),
               wireGuardNetworkMigration(migrationContext.applicationContext),
           )
         },
@@ -131,7 +137,11 @@ private val Context.dataStore: DataStore<Preferences> by
 )
 internal interface TFAppComponent {
 
-  fun bluetoothAutomationController(): BluetoothAutomationController
+  fun inject(receiver: BluetoothAutomationBootReceiver)
+
+  fun inject(service: BluetoothAutomationService)
+
+  fun inject(service: BluetoothPollingService)
 
   @CheckResult fun plusMain(): MainComponent.Factory
 
@@ -159,6 +169,11 @@ internal interface TFAppComponent {
 
   @Module
   abstract class Provider {
+
+    @Binds
+    internal abstract fun bindBluetoothAutomationPreferences(
+        impl: DataStoreBluetoothAutomationPreferences,
+    ): BluetoothAutomationPreferences
 
     @Binds
     internal abstract fun bindWireGuardNetworkPreferences(

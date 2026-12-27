@@ -21,18 +21,22 @@ import android.companion.DevicePresenceEvent
 import android.os.Build
 import androidx.annotation.RequiresApi
 import com.pyamsoft.tetherfi.ObjectGraph
+import javax.inject.Inject
 
 @RequiresApi(Build.VERSION_CODES.BAKLAVA)
 internal class BluetoothAutomationService : CompanionDeviceService() {
 
-  private val controller by lazy {
-    ObjectGraph.ApplicationScope.retrieve(this).bluetoothAutomationController()
+  @Inject internal lateinit var controller: BluetoothAutomationController
+
+  override fun onCreate() {
+    super.onCreate()
+    ObjectGraph.ApplicationScope.retrieve(this).inject(this)
   }
 
   override fun onDevicePresenceEvent(event: DevicePresenceEvent) {
     when (event.event) {
-      DevicePresenceEvent.EVENT_BT_CONNECTED -> controller.onConnected(event.associationId)
-      DevicePresenceEvent.EVENT_BT_DISCONNECTED -> controller.onDisconnected(event.associationId)
+      DevicePresenceEvent.EVENT_BT_CONNECTED -> controller.reportConnection(event.associationId, true)
+      DevicePresenceEvent.EVENT_BT_DISCONNECTED -> controller.reportConnection(event.associationId, false)
     }
   }
 }

@@ -44,10 +44,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -55,24 +56,70 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pyamsoft.tetherfi.R
 import com.pyamsoft.tetherfi.core.Timber
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.launch
 
 @Composable
 @RequiresApi(Build.VERSION_CODES.BAKLAVA)
-internal fun BluetoothAutomationSettings() {
+internal fun BluetoothAutomationSettings(automation: BluetoothAutomation) {
   val context = LocalContext.current
   if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_COMPANION_DEVICE_SETUP)) {
     return
   }
   val manager =
       remember(context) { context.getSystemService(CompanionDeviceManager::class.java) } ?: return
-  val automation = remember(context) { BluetoothAutomation(context) }
-  var selected by remember(manager, automation) { mutableStateOf(automation.selected(manager)) }
+  val scope = rememberCoroutineScope()
+  var selected by remember(manager, automation) { mutableStateOf<List<AssociationInfo>>(emptyList()) }
   var choosing by rememberSaveable { mutableStateOf(false) }
   var replacingId by rememberSaveable { mutableStateOf<Int?>(null) }
   var errorMessage by rememberSaveable { mutableStateOf<Int?>(null) }
-  var pollSeconds by remember(automation) { mutableIntStateOf(automation.pollIntervalSeconds) }
+  var saving by remember { mutableStateOf(false) }
+  val config by
+      remember(automation) {
+            automation.config.catch { error ->
+              if (error !is IOException) throw error
+              Timber.e(error) { "Could not load Bluetooth automation settings" }
+              errorMessage = R.string.bluetooth_automation_setup_failed
+            }
+          }
+          .collectAsStateWithLifecycle(initialValue = null)
+  val selectedIds = config?.associationIds
+  var loadedIds by remember(manager) { mutableStateOf<Set<Int>?>(null) }
+  val canEdit = selectedIds != null && selectedIds == loadedIds && !choosing && !saving
+  val pollSeconds = config?.pollIntervalSeconds ?: BluetoothAutomationConfig.DEFAULT_POLL_SECONDS
+
+  LaunchedEffect(manager, automation, selectedIds) {
+    try {
+      selected = if (selectedIds == null) emptyList() else automation.selected(manager, selectedIds)
+    } catch (error: SecurityException) {
+      Timber.e(error) { "Could not load selected Bluetooth devices" }
+      selected = emptyList()
+      errorMessage = R.string.bluetooth_automation_permission_required
+    }
+    loadedIds = selectedIds
+  }
+
+  fun save(errorRes: Int, action: suspend () -> Unit) {
+    saving = true
+    errorMessage = null
+    scope.launch {
+      try {
+        action()
+      } catch (error: CancellationException) {
+        throw error
+      } catch (error: Exception) {
+        Timber.e(error) { "Could not change Bluetooth automation settings" }
+        errorMessage = errorRes
+      } finally {
+        saving = false
+      }
+    }
+  }
 
   val picker =
       rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
@@ -92,14 +139,8 @@ internal fun BluetoothAutomationSettings() {
           return@rememberLauncherForActivityResult
         }
 
-        try {
+        save(R.string.bluetooth_automation_setup_failed) {
           automation.add(manager, association, replaceId)
-          selected = automation.selected(manager)
-        } catch (error: RuntimeException) {
-          Timber.e(error) { "Could not observe the selected Bluetooth device" }
-          runCatching { manager.disassociate(association.id) }
-              .onFailure { Timber.e(it) { "Could not remove the failed Bluetooth association" } }
-          errorMessage = R.string.bluetooth_automation_setup_failed
         }
       }
 
@@ -205,19 +246,14 @@ internal fun BluetoothAutomationSettings() {
           } ?: stringResource(R.string.bluetooth_automation_device)
       Text(name, style = MaterialTheme.typography.titleSmall)
       Row {
-        TextButton(enabled = !choosing, onClick = { chooseDevice(device.id) }) {
+        TextButton(enabled = canEdit, onClick = { chooseDevice(device.id) }) {
           Text(stringResource(R.string.bluetooth_automation_change))
         }
         TextButton(
-            enabled = !choosing,
+            enabled = canEdit,
             onClick = {
-              errorMessage = null
-              try {
+              save(R.string.bluetooth_automation_disable_failed) {
                 automation.remove(manager, device.id)
-                selected = automation.selected(manager)
-              } catch (error: RuntimeException) {
-                Timber.e(error) { "Could not remove the Bluetooth device" }
-                errorMessage = R.string.bluetooth_automation_disable_failed
               }
             },
         ) {
@@ -225,13 +261,14 @@ internal fun BluetoothAutomationSettings() {
         }
       }
     }
-    TextButton(enabled = !choosing, onClick = { chooseDevice(null) }) {
+    TextButton(enabled = canEdit, onClick = { chooseDevice(null) }) {
       Text(stringResource(R.string.bluetooth_automation_add))
     }
     if (selected.isNotEmpty()) {
       TextButton(
+          enabled = canEdit,
           onClick = {
-            val intervals = BluetoothAutomation.POLL_INTERVALS
+            val intervals = BluetoothAutomationConfig.POLL_INTERVALS
             val labels =
                 intervals
                     .map {
@@ -242,14 +279,9 @@ internal fun BluetoothAutomationSettings() {
                 .setTitle(R.string.bluetooth_automation_poll_interval)
                 .setSingleChoiceItems(labels, intervals.indexOf(pollSeconds)) { dialog, index ->
                   dialog.dismiss()
-                  errorMessage = null
-                  try {
+                  save(R.string.bluetooth_automation_setup_failed) {
                     automation.setPollIntervalSeconds(intervals[index])
-                  } catch (error: RuntimeException) {
-                    Timber.e(error) { "Could not restart Bluetooth polling" }
-                    errorMessage = R.string.bluetooth_automation_setup_failed
                   }
-                  pollSeconds = automation.pollIntervalSeconds
                 }
                 .setNegativeButton(android.R.string.cancel, null)
                 .show()

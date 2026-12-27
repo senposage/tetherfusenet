@@ -26,44 +26,49 @@ import android.net.MacAddress
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.annotation.RequiresPermission
+import com.pyamsoft.pydroid.util.AppDispatchers
 import com.pyamsoft.tetherfi.core.Timber
-import kotlin.coroutines.resume
+import javax.inject.Inject
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 @RequiresApi(Build.VERSION_CODES.BAKLAVA)
-internal class BluetoothConnectionReader(private val context: Context) {
+internal class BluetoothConnectionReader
+@Inject
+constructor(private val context: Context, private val dispatchers: AppDispatchers) {
 
   private val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
 
   /** A missing or null result means Bluetooth could not answer for that device. */
   @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-  suspend fun readConnections(addresses: Collection<MacAddress>): Map<MacAddress, Boolean?> {
-    val radio = adapter ?: return emptyMap()
-    return try {
-      when (radio.state) {
-        BluetoothAdapter.STATE_OFF -> addresses.associateWith { false }
-        BluetoothAdapter.STATE_ON -> {
-          if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {
-            addresses.associateWith { address ->
-              val device = radio.getRemoteDevice(address.toByteArray())
-              device.isConnected(BluetoothDevice.TRANSPORT_BREDR) ||
-                  device.isConnected(BluetoothDevice.TRANSPORT_LE)
+  suspend fun readConnections(addresses: Collection<MacAddress>): Map<MacAddress, Boolean?> =
+      withContext(dispatchers.io) {
+        val radio = adapter ?: return@withContext emptyMap()
+        try {
+          when (radio.state) {
+            BluetoothAdapter.STATE_OFF -> addresses.associateWith { false }
+            BluetoothAdapter.STATE_ON -> {
+              if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {
+                addresses.associateWith { address ->
+                  val device = radio.getRemoteDevice(address.toByteArray())
+                  device.isConnected(BluetoothDevice.TRANSPORT_BREDR) ||
+                      device.isConnected(BluetoothDevice.TRANSPORT_LE)
+                }
+              } else {
+                readCarAudioProfiles(radio, addresses)
+              }
             }
-          } else {
-            readCarAudioProfiles(radio, addresses)
+            else -> emptyMap()
           }
+        } catch (error: SecurityException) {
+          Timber.e(error) { "Cannot read the Bluetooth connection" }
+          emptyMap()
         }
-        else -> emptyMap()
       }
-    } catch (error: SecurityException) {
-      Timber.e(error) { "Cannot read the Bluetooth connection" }
-      emptyMap()
-    }
-  }
 
   // Android 16.0 exposes snapshots of the standard car audio profiles.
   @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
@@ -94,7 +99,8 @@ internal class BluetoothConnectionReader(private val context: Context) {
   private suspend fun readProfile(
       adapter: BluetoothAdapter,
       profile: Int,
-  ): List<String>? = suspendCancellableCoroutine { continuation ->
+  ): List<String>? {
+    val result = CompletableDeferred<List<String>?>()
     val listener =
         object : BluetoothProfile.ServiceListener {
           override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
@@ -107,16 +113,17 @@ internal class BluetoothConnectionReader(private val context: Context) {
                 } finally {
                   adapter.closeProfileProxy(profile, proxy)
                 }
-            if (continuation.isActive) continuation.resume(connected)
+            result.complete(connected)
           }
 
           override fun onServiceDisconnected(profile: Int) {
-            if (continuation.isActive) continuation.resume(null)
+            result.complete(null)
           }
         }
     if (!adapter.getProfileProxy(context, listener, profile)) {
-      continuation.resume(null)
+      return null
     }
+    return result.await()
   }
 
   private companion object {

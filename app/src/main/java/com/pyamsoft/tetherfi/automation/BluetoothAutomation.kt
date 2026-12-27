@@ -16,75 +16,78 @@
 
 package com.pyamsoft.tetherfi.automation
 
-import android.app.Application
 import android.companion.AssociationInfo
 import android.companion.CompanionDeviceManager
 import android.companion.ObservingDevicePresenceRequest
 import android.content.Context
 import android.os.Build
 import androidx.annotation.RequiresApi
-import com.pyamsoft.tetherfi.ObjectGraph
+import com.pyamsoft.pydroid.util.AppDispatchers
 import com.pyamsoft.tetherfi.core.Timber
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
-internal class BluetoothAutomation(private val context: Context) {
+@Singleton
+internal class BluetoothAutomation
+@Inject
+constructor(
+    private val context: Context,
+    private val preferences: BluetoothAutomationPreferences,
+    private val controller: BluetoothAutomationController,
+    private val dispatchers: AppDispatchers,
+) {
+  private val edits = Mutex()
+  val config = preferences.config
 
-  private val preferences =
-      context.getSharedPreferences("bluetooth_automation", Context.MODE_PRIVATE)
-
-  val associationIds: Set<Int>
-    get() {
-      val saved = preferences.getStringSet("association_ids", null)
-      if (saved != null) return saved.mapNotNull { it.toIntOrNull() }.toSet()
-      // Preserve the device selected in builds that stored a single ID.
-      val legacy = preferences.getInt("association_id", -1)
-      return if (legacy >= 0) setOf(legacy) else emptySet()
-    }
-
-  val pollIntervalSeconds: Int
-    get() =
-        preferences.getInt("poll_interval_seconds", DEFAULT_POLL_SECONDS).takeIf {
-          it in POLL_INTERVALS
-        } ?: DEFAULT_POLL_SECONDS
+  // Finish confirmed changes even if the Settings screen closes during the write.
+  private suspend fun <T> edit(block: suspend () -> T): T =
+      withContext(dispatchers.main + NonCancellable) { edits.withLock { block() } }
 
   @RequiresApi(Build.VERSION_CODES.BAKLAVA)
-  fun setPollIntervalSeconds(seconds: Int) {
-    require(seconds in POLL_INTERVALS)
-    preferences.edit().putInt("poll_interval_seconds", seconds).apply()
-    if (associationIds.isNotEmpty()) BluetoothPollingService.start(context)
+  suspend fun setPollIntervalSeconds(seconds: Int) = edit {
+    preferences.setPollIntervalSeconds(seconds)
+    if (config.first().associationIds.isNotEmpty()) BluetoothPollingService.start(context)
   }
 
   @RequiresApi(Build.VERSION_CODES.BAKLAVA)
-  fun add(manager: CompanionDeviceManager, association: AssociationInfo, replaceId: Int?) {
-    val id = association.id
-    val oldIds = associationIds
-    val newIds = if (replaceId == null) oldIds + id else oldIds - replaceId + id
-    save(newIds)
-    try {
-      manager.startObservingDevicePresence(observation(id))
-      BluetoothPollingService.start(context)
-    } catch (error: RuntimeException) {
-      save(oldIds)
-      throw error
-    }
-    if (replaceId != null && replaceId != id) {
-      try {
-        disassociate(manager, replaceId)
-      } catch (error: RuntimeException) {
-        Timber.e(error) { "Could not release the previous Bluetooth association" }
+  suspend fun add(manager: CompanionDeviceManager, association: AssociationInfo, replaceId: Int?) =
+      edit {
+        val id = association.id
+        val oldIds = config.first().associationIds
+        val newIds = if (replaceId == null) oldIds + id else oldIds - replaceId + id
+        try {
+          manager.startObservingDevicePresence(observation(id))
+          preferences.setAssociationIds(newIds)
+          BluetoothPollingService.start(context)
+        } catch (error: Exception) {
+          runCatching { preferences.setAssociationIds(oldIds) }.onFailure(error::addSuppressed)
+          if (id !in oldIds) {
+            runCatching { disassociate(manager, id) }.onFailure(error::addSuppressed)
+          }
+          throw error
+        }
+        if (replaceId != null && replaceId != id) {
+          try {
+            disassociate(manager, replaceId)
+          } catch (error: RuntimeException) {
+            Timber.e(error) { "Could not release the previous Bluetooth association" }
+          }
+          controller.onRemoved(replaceId)
+        }
       }
-      controller.onRemoved(replaceId)
-    }
-  }
 
   @RequiresApi(Build.VERSION_CODES.BAKLAVA)
-  fun selected(manager: CompanionDeviceManager): List<AssociationInfo> {
-    val ids = associationIds
-    return manager.myAssociations.filter { it.id in ids }
-  }
+  suspend fun selected(manager: CompanionDeviceManager, ids: Set<Int>): List<AssociationInfo> =
+      withContext(dispatchers.io) { manager.myAssociations.filter { it.id in ids } }
 
   @RequiresApi(Build.VERSION_CODES.BAKLAVA)
-  fun restoreObservations(manager: CompanionDeviceManager) {
-    for (association in selected(manager)) {
+  suspend fun restoreObservations(manager: CompanionDeviceManager, ids: Set<Int>) {
+    for (association in selected(manager, ids)) {
       try {
         manager.startObservingDevicePresence(observation(association.id))
       } catch (error: RuntimeException) {
@@ -94,14 +97,16 @@ internal class BluetoothAutomation(private val context: Context) {
   }
 
   @RequiresApi(Build.VERSION_CODES.BAKLAVA)
-  private fun observation(id: Int): ObservingDevicePresenceRequest =
-      ObservingDevicePresenceRequest.Builder().setAssociationId(id).build()
-
-  @RequiresApi(Build.VERSION_CODES.BAKLAVA)
-  fun remove(manager: CompanionDeviceManager, id: Int) {
-    disassociate(manager, id)
-    val remaining = associationIds - id
-    save(remaining)
+  suspend fun remove(manager: CompanionDeviceManager, id: Int) = edit {
+    val previous = config.first().associationIds
+    val remaining = previous - id
+    preferences.setAssociationIds(remaining)
+    try {
+      disassociate(manager, id)
+    } catch (error: RuntimeException) {
+      runCatching { preferences.setAssociationIds(previous) }.onFailure(error::addSuppressed)
+      throw error
+    }
     controller.onRemoved(id, immediately = remaining.isEmpty())
     if (remaining.isEmpty()) BluetoothPollingService.stop(context)
   }
@@ -114,21 +119,7 @@ internal class BluetoothAutomation(private val context: Context) {
     }
   }
 
-  private fun save(ids: Set<Int>) {
-    preferences
-        .edit()
-        .putStringSet("association_ids", ids.map { it.toString() }.toSet())
-        .remove("association_id")
-        .apply()
-  }
-
-  private val controller
-    get() =
-        ObjectGraph.ApplicationScope.retrieve(context.applicationContext as Application)
-            .bluetoothAutomationController()
-
-  companion object {
-    private const val DEFAULT_POLL_SECONDS = 10
-    val POLL_INTERVALS = listOf(5, DEFAULT_POLL_SECONDS, 15, 30, 60)
-  }
+  @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+  private fun observation(id: Int): ObservingDevicePresenceRequest =
+      ObservingDevicePresenceRequest.Builder().setAssociationId(id).build()
 }

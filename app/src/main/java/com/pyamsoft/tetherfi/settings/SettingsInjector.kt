@@ -19,12 +19,14 @@ package com.pyamsoft.tetherfi.settings
 import androidx.activity.ComponentActivity
 import com.pyamsoft.pydroid.ui.inject.ComposableInjector
 import com.pyamsoft.tetherfi.ObjectGraph
+import com.pyamsoft.tetherfi.automation.BluetoothAutomation
 import com.pyamsoft.tetherfi.core.AppDevEnvironment
 import javax.inject.Inject
 
 internal class SettingsInjector @Inject internal constructor() : ComposableInjector() {
 
   @JvmField @Inject internal var appEnvironment: AppDevEnvironment? = null
+  @JvmField @Inject internal var bluetoothAutomation: BluetoothAutomation? = null
 
   override fun onInject(activity: ComponentActivity) {
     ObjectGraph.ActivityScope.retrieve(activity).plusSettings().create().inject(this)
@@ -32,5 +34,6 @@ internal class SettingsInjector @Inject internal constructor() : ComposableInjec
 
   override fun onDispose() {
     appEnvironment = null
+    bluetoothAutomation = null
   }
 }

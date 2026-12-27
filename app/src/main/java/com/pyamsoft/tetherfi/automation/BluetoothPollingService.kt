@@ -33,104 +33,112 @@ import android.os.PowerManager
 import android.os.SystemClock
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
+import com.pyamsoft.pydroid.util.AppDispatchers
 import com.pyamsoft.tetherfi.ObjectGraph
 import com.pyamsoft.tetherfi.R
 import com.pyamsoft.tetherfi.core.Timber
 import com.pyamsoft.tetherfi.main.MainActivity
+import java.io.IOException
+import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 @RequiresApi(Build.VERSION_CODES.BAKLAVA)
 internal class BluetoothPollingService : Service() {
 
-  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-  private val automation by lazy { BluetoothAutomation(this) }
-  private val controller by lazy {
-    ObjectGraph.ApplicationScope.retrieve(this).bluetoothAutomationController()
-  }
+  @Inject internal lateinit var automation: BluetoothAutomation
+  @Inject internal lateinit var controller: BluetoothAutomationController
+  @Inject internal lateinit var reader: BluetoothConnectionReader
+  @Inject internal lateinit var dispatchers: AppDispatchers
+
+  private val scope = CoroutineScope(SupervisorJob())
   private var pollJob: Job? = null
   private var wakeLock: PowerManager.WakeLock? = null
 
   override fun onBind(intent: Intent?): IBinder? = null
 
+  override fun onCreate() {
+    super.onCreate()
+    ObjectGraph.ApplicationScope.retrieve(this).inject(this)
+  }
+
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    val seconds = automation.pollIntervalSeconds
-    startForeground(
-        NOTIFICATION_ID,
-        notification(seconds),
-        ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
-    )
+    showMonitoringNotification(seconds = null)
     pollJob?.cancel()
-    pollJob = scope.launch { poll(seconds * 1_000L, startId) }
+    pollJob = scope.launch(context = dispatchers.main) { poll(startId) }
     return START_STICKY
   }
 
-  private suspend fun poll(intervalMs: Long, startId: Int) {
-    val manager = getSystemService(CompanionDeviceManager::class.java)
-    if (automation.associationIds.isEmpty() || manager == null) {
-      controller.onMonitoringUnavailable()
-      stopSelf(startId)
-      return
-    }
-
+  private suspend fun poll(startId: Int) {
     try {
-      automation.restoreObservations(manager)
-
-      // A foreground service alone does not keep its timer running when the CPU sleeps.
-      if (wakeLock?.isHeld != true) {
-        wakeLock =
-            getSystemService(PowerManager::class.java)
-                ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:BluetoothPolling")
-                ?.apply { acquire() }
-      }
-
-      val reader = BluetoothConnectionReader(this)
-      while (currentCoroutineContext().isActive) {
-        val startedAt = SystemClock.elapsedRealtime()
-        if (
-            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) !=
-                PackageManager.PERMISSION_GRANTED
-        ) {
-          break
-        }
-
-        val devices =
-            automation
-                .selected(manager)
-                .mapNotNull { association ->
-                  association.deviceMacAddress?.let { association.id to it }
-                }
-                .toMap()
-        if (devices.isEmpty()) break
-        (automation.associationIds - devices.keys).forEach { controller.onRemoved(it) }
-
-        val revisions = devices.keys.associateWith { controller.revision(it) }
-        val snapshot = reader.readConnections(devices.values)
-        for ((id, address) in devices) {
-          if (revisions[id] != controller.revision(id)) continue
-          when (snapshot[address]) {
-            true -> controller.onConnected(id)
-            false -> controller.onDisconnected(id)
-            null -> Unit
-          }
-        }
-        delay((intervalMs - (SystemClock.elapsedRealtime() - startedAt)).coerceAtLeast(1L))
-      }
+      val manager = getSystemService(CompanionDeviceManager::class.java)
+      val config = automation.config.first()
+      if (manager != null && config.associationIds.isNotEmpty()) monitor(manager, config)
     } catch (error: SecurityException) {
       Timber.e(error) { "Bluetooth polling permission was revoked" }
+    } catch (error: IOException) {
+      Timber.e(error) { "Could not read Bluetooth polling settings" }
     }
     controller.onMonitoringUnavailable()
     stopSelf(startId)
   }
 
-  private fun notification(seconds: Int): Notification {
+  private suspend fun monitor(
+      manager: CompanionDeviceManager,
+      config: BluetoothAutomationConfig,
+  ) {
+    showMonitoringNotification(config.pollIntervalSeconds)
+    automation.restoreObservations(manager, config.associationIds)
+
+    // A foreground service alone does not keep its timer running when the CPU sleeps.
+    if (wakeLock?.isHeld != true) {
+      wakeLock =
+          getSystemService(PowerManager::class.java)
+              ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:BluetoothPolling")
+              ?.apply { acquire() }
+    }
+
+    val intervalMs = config.pollIntervalSeconds * 1_000L
+    while (currentCoroutineContext().isActive) {
+      val startedAt = SystemClock.elapsedRealtime()
+      if (
+          ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) !=
+              PackageManager.PERMISSION_GRANTED
+      ) {
+        return
+      }
+
+      val ids = automation.config.first().associationIds
+      val devices =
+          automation.selected(manager, ids).mapNotNull { association ->
+            association.deviceMacAddress?.let { association.id to it }
+          }.toMap()
+      if (devices.isEmpty()) return
+      (ids - devices.keys).forEach { controller.onRemoved(it) }
+
+      val revisions = controller.snapshotRevisions(devices.keys)
+      val snapshot = reader.readConnections(devices.values)
+      controller.applySnapshot(revisions, devices.mapValues { (_, address) -> snapshot[address] })
+      delay((intervalMs - (SystemClock.elapsedRealtime() - startedAt)).coerceAtLeast(1L))
+    }
+  }
+
+  private fun showMonitoringNotification(seconds: Int?) {
+    startForeground(
+        NOTIFICATION_ID,
+        notification(seconds),
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
+    )
+  }
+
+  private fun notification(seconds: Int?): Notification {
     val manager = getSystemService(NotificationManager::class.java)
     manager.createNotificationChannel(
         NotificationChannel(
@@ -149,7 +157,7 @@ internal class BluetoothPollingService : Service() {
     return Notification.Builder(this, CHANNEL_ID)
         .setSmallIcon(com.pyamsoft.tetherfi.service.R.drawable.ic_wifi_tethering_24)
         .setContentTitle(getString(R.string.bluetooth_automation_title))
-        .setContentText(getString(R.string.bluetooth_automation_polling, seconds))
+        .setContentText(seconds?.let { getString(R.string.bluetooth_automation_polling, it) })
         .setContentIntent(openApp)
         .setOngoing(true)
         .setOnlyAlertOnce(true)
