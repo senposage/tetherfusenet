@@ -5,6 +5,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.Uri
 import android.util.AtomicFile
+import com.pyamsoft.pydroid.util.AppDispatchers
+import com.pyamsoft.tetherfi.core.Timber
 import com.pyamsoft.tetherfi.server.broadcast.BroadcastNetworkStatus
 import com.pyamsoft.tetherfi.server.broadcast.BroadcastNetworkStatus.ConnectionInfo
 import com.pyamsoft.tetherfi.server.broadcast.BroadcastNetworkStatus.GroupInfo
@@ -18,7 +20,6 @@ import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
@@ -36,7 +37,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 private const val DEFAULT_WIFI_DIRECT_ADDRESS = "192.168.49.1"
-private const val LAST_HOST = "last_host"
 
 internal fun isWireGuardAddress(address: String): Boolean {
   val octets = address.split('.')
@@ -56,12 +56,12 @@ internal constructor(
     private val socketBinder: SocketBinder,
     private val clientActivity: WireGuardClientActivity,
     private val serviceStatus: WireGuardServiceStatus,
+    private val networkPreferences: WireGuardNetworkPreferences,
+    private val pairing: WireGuardPairingServer,
+    private val dispatchers: AppDispatchers,
 ) {
   private val profileFile by lazy {
     AtomicFile(File(context.noBackupFilesDir, "wireguard-profile"))
-  }
-  private val networkPreferences by lazy {
-    context.getSharedPreferences("wireguard-network", Context.MODE_PRIVATE)
   }
   private val mutableExportHost = MutableStateFlow(DEFAULT_WIFI_DIRECT_ADDRESS)
   val exportHost = mutableExportHost.asStateFlow()
@@ -78,7 +78,6 @@ internal constructor(
                 .map { details[it.slot] ?: PairedCompanion(it.slot, it.number) }
           }
           .distinctUntilChanged()
-  private val pairing = WireGuardPairingServer()
   val pairingCode = pairing.code
   private val mutablePairingError = MutableStateFlow<String?>(null)
   val pairingError = mutablePairingError.asStateFlow()
@@ -133,7 +132,7 @@ internal constructor(
     }
   }
 
-  private fun loadProfile() {
+  private suspend fun loadProfile() {
     if (loaded) return
     try {
       val fields = profileFile.readFully().decodeToString().split('\n')
@@ -151,28 +150,36 @@ internal constructor(
     } catch (_: FileNotFoundException) {
       // A profile is created the first time WireGuard is enabled.
     }
+    val peers = profile.value?.companions?.peers.orEmpty()
+    val network =
+        try {
+          networkPreferences.read(peers.map(CompanionPeer::slot))
+        } catch (error: IOException) {
+          Timber.e(error) { "Could not load WireGuard network preferences" }
+          null
+        }
     companionDetails.value =
-        profile.value?.companions?.peers.orEmpty().associate { peer ->
+        peers.associate { peer ->
           val slot = peer.slot
           slot to
               PairedCompanion(
                   slot,
                   peer.number,
-                  networkPreferences.getString(companionAddressKey(slot), null),
-                  networkPreferences.getString(companionNameKey(slot), null),
+                  network?.peers?.get(slot)?.address,
+                  network?.peers?.get(slot)?.name,
               )
         }
     mutableExportHost.value =
-        networkPreferences.getString(LAST_HOST, null)?.takeIf(::isWireGuardAddress)
+        network?.exportHost?.takeIf(::isWireGuardAddress)
             ?: DEFAULT_WIFI_DIRECT_ADDRESS
     loaded = true
     updateStatus()
   }
 
-  suspend fun load() = withContext(Dispatchers.IO) { profileLock.withLock { loadProfile() } }
+  suspend fun load() = withContext(dispatchers.io) { profileLock.withLock { loadProfile() } }
 
   suspend fun setEnabled(enabled: Boolean) =
-      withContext(Dispatchers.IO) {
+      withContext(dispatchers.io) {
         profileLock.withLock {
           loadProfile()
           val existing = profile.value
@@ -211,7 +218,7 @@ internal constructor(
   }
 
   suspend fun issuePairingCode() =
-      withContext(Dispatchers.IO) {
+      withContext(dispatchers.io) {
         profileLock.withLock {
           if (status.value !is Status.Listening || mutablePairingError.value != null) {
             throw IOException("Start TetherFuseNet before pairing")
@@ -235,7 +242,7 @@ internal constructor(
   }
 
   suspend fun removeCompanion(slot: Int) =
-      withContext(Dispatchers.IO) {
+      withContext(dispatchers.io) {
         profileLock.withLock {
           loadProfile()
           val config = profile.value ?: return@withLock
@@ -244,10 +251,7 @@ internal constructor(
               config.copy(companions = config.companions.remove(peer)), peer, adding = false,
           )
           companionDetails.value -= slot
-          networkPreferences.edit()
-              .remove(companionAddressKey(slot))
-              .remove(companionNameKey(slot))
-              .apply()
+          saveNetworkPreferences { networkPreferences.setPeer(slot, null) }
         }
       }
 
@@ -327,7 +331,7 @@ internal constructor(
         }
       }
 
-  private fun rememberCompanion(peer: CompanionPeer, address: String?, name: String?) {
+  private suspend fun rememberCompanion(peer: CompanionPeer, address: String?, name: String?) {
     val slot = peer.slot
     val previous = companionDetails.value[slot]
     val lastAddress = address ?: previous?.address
@@ -335,13 +339,20 @@ internal constructor(
     val updated = PairedCompanion(slot, peer.number, lastAddress, displayName)
     if (previous == updated) return
     companionDetails.value += slot to updated
-    networkPreferences.edit()
-        .putString(companionAddressKey(slot), lastAddress)
-        .putString(companionNameKey(slot), displayName)
-        .apply()
+    saveNetworkPreferences {
+      networkPreferences.setPeer(slot, WireGuardNetworkPreferences.Peer(lastAddress, displayName))
+    }
   }
 
-  suspend fun watchCompanionDetails() = withContext(Dispatchers.IO) {
+  private suspend fun saveNetworkPreferences(update: suspend () -> Unit) {
+    try {
+      update()
+    } catch (error: IOException) {
+      Timber.e(error) { "Could not save WireGuard network preferences" }
+    }
+  }
+
+  suspend fun watchCompanionDetails() = withContext(dispatchers.io) {
     combine(status, broadcastStatus.onGroupInfoChanged()) { current, group -> current to group }
         .collectLatest { (current, group) ->
           if (current !is Status.Listening) return@collectLatest
@@ -370,12 +381,8 @@ internal constructor(
           .filter { '\t' in it }
           .associate { it.substringBefore('\t') to it.substringAfter('\t') }
 
-  private fun companionAddressKey(slot: Int) = "companion_address_$slot"
-
-  private fun companionNameKey(slot: Int) = "companion_name_$slot"
-
   suspend fun export(uri: Uri, host: String) =
-      withContext(Dispatchers.IO) {
+      withContext(dispatchers.io) {
         profileLock.withLock {
           loadProfile()
           val config =
@@ -446,7 +453,7 @@ internal constructor(
         profileLock.withLock {
           profile.value?.companions?.peers.orEmpty().forEach { updateNativePeer(it, adding = true) }
           if (mutableExportHost.value != host) {
-            networkPreferences.edit().putString(LAST_HOST, host).apply()
+            saveNetworkPreferences { networkPreferences.setExportHost(host) }
             mutableExportHost.value = host
           }
           updateStatus(Status.Listening(host))
@@ -488,7 +495,7 @@ internal constructor(
   }
 
   suspend fun run(): Unit =
-      withContext(Dispatchers.IO) {
+      withContext(dispatchers.io) {
         try {
           load()
           combine(profile, broadcastStatus.onConnectionInfoChanged()) { config, connection ->

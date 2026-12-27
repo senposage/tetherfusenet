@@ -58,6 +58,9 @@ import com.pyamsoft.tetherfi.tile.ProxyTileActivity
 import com.pyamsoft.tetherfi.tile.ProxyTileComponent
 import com.pyamsoft.tetherfi.tile.ProxyTileServiceComponent
 import com.pyamsoft.tetherfi.tile.TileAppModule
+import com.pyamsoft.tetherfi.wireguard.DataStoreWireGuardNetworkPreferences
+import com.pyamsoft.tetherfi.wireguard.WireGuardNetworkPreferences
+import com.pyamsoft.tetherfi.wireguard.wireGuardNetworkMigration
 import dagger.Binds
 import dagger.BindsInstance
 import dagger.Component
@@ -108,6 +111,7 @@ private val Context.dataStore: DataStore<Preferences> by
                     )
                   },
               ),
+              wireGuardNetworkMigration(migrationContext.applicationContext),
           )
         },
     )
@@ -155,6 +159,11 @@ internal interface TFAppComponent {
 
   @Module
   abstract class Provider {
+
+    @Binds
+    internal abstract fun bindWireGuardNetworkPreferences(
+        impl: DataStoreWireGuardNetworkPreferences,
+    ): WireGuardNetworkPreferences
 
     @Binds internal abstract fun bindTweakPreferences(impl: PreferencesImpl): TweakPreferences
 

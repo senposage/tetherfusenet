@@ -3,6 +3,8 @@ package com.pyamsoft.tetherfi.wireguard
 import android.app.Application
 import android.net.Uri
 import android.os.Build
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.pyamsoft.pydroid.util.AppDispatchers
 import com.pyamsoft.tetherfi.server.broadcast.BroadcastNetworkStatus
 import com.pyamsoft.tetherfi.server.clients.WireGuardClientActivity
 import com.pyamsoft.tetherfi.server.status.RunningStatus
@@ -44,6 +46,15 @@ class WireGuardExportTest {
             socketBinder = { error("Export must not start networking") },
             clientActivity = WireGuardClientActivity(),
             serviceStatus = WireGuardServiceStatus(),
+            networkPreferences =
+                DataStoreWireGuardNetworkPreferences(
+                    PreferenceDataStoreFactory.create(
+                        scope = backgroundScope,
+                        produceFile = { File(context.cacheDir, "wireguard-test.preferences_pb") },
+                    ),
+                ),
+            pairing = WireGuardPairingServer(),
+            dispatchers = AppDispatchers.create(),
         )
     val target = File(context.cacheDir, "TetherFuseNet.conf")
 

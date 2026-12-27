@@ -20,12 +20,13 @@ import javax.net.ssl.SSLEngine
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509ExtendedKeyManager
+import javax.inject.Inject
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 
-internal class WireGuardPairingServer {
+internal class WireGuardPairingServer @Inject constructor() {
   private val keyStore by lazy {
     KeyStore.getInstance("AndroidKeyStore").apply {
       load(null)
