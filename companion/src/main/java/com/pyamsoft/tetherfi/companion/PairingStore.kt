@@ -141,7 +141,7 @@ internal class PairingStore(context: Context) {
             .putString(PIN, Base64.getEncoder().encodeToString(enrollment.certificate))
             .putString(SERVER, enrollment.serverKey)
             .putString(ADDRESS, enrollment.address.hostAddress)
-            .remove(PHONE_NAME)
+            .putString(PHONE_NAME, enrollment.phoneName)
             .putInt(SLOT, enrollment.companionSlot)
             .commit()
     ) {

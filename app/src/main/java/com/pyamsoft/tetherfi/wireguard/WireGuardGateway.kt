@@ -73,7 +73,9 @@ internal constructor(
   private val companionDetails = MutableStateFlow<Map<Int, PairedCompanion>>(emptyMap())
   val pairedCompanions =
       combine(profile, companionDetails) { config, details ->
-            config?.companions?.peers.orEmpty().map { details[it.slot] ?: PairedCompanion(it.slot) }
+            config?.companions?.peers.orEmpty()
+                .sortedBy(CompanionPeer::number)
+                .map { details[it.slot] ?: PairedCompanion(it.slot, it.number) }
           }
           .distinctUntilChanged()
   private val pairing = WireGuardPairingServer()
@@ -108,6 +110,7 @@ internal constructor(
 
   data class PairedCompanion(
       val slot: Int,
+      val number: Int,
       val address: String? = null,
       val name: String? = null,
   )
@@ -154,6 +157,7 @@ internal constructor(
           slot to
               PairedCompanion(
                   slot,
+                  peer.number,
                   networkPreferences.getString(companionAddressKey(slot), null),
                   networkPreferences.getString(companionNameKey(slot), null),
               )
@@ -284,7 +288,7 @@ internal constructor(
             ) {
               return@withLock null
             }
-            rememberCompanion(existing.slot, address, request.deviceName)
+            rememberCompanion(existing, address, request.deviceName)
             PairingProtocol.Response(
                 config.host.publicKey,
                 details = PairingProtocol.DeviceDetails(LocalDeviceName.read(context)),
@@ -305,29 +309,34 @@ internal constructor(
             ) {
               return@withLock null
             }
-            if (existing == null) {
-              val updated = config.companions.add(request.publicKey)
-              updateCompanions(
-                  config.copy(companions = updated), updated.peers.last(), adding = true,
-              )
-            }
-            address?.let { rememberCompanion(slot, it) }
+            val peer =
+                existing ?: run {
+                  val updated = config.companions.add(request.publicKey)
+                  val newPeer = updated.peers.last()
+                  updateCompanions(config.copy(companions = updated), newPeer, adding = true)
+                  newPeer
+                }
+            rememberCompanion(peer, address, request.details?.name)
             pairing.clearCode()
             PairingProtocol.Response(
-                config.host.publicKey, slot.takeIf { request.supportsAssignedAddress },
+                config.host.publicKey,
+                slot.takeIf { request.supportsAssignedAddress },
+                request.details?.let { PairingProtocol.DeviceDetails(LocalDeviceName.read(context)) },
             )
           }
         }
       }
 
-  private fun rememberCompanion(slot: Int, address: String, name: String? = null) {
+  private fun rememberCompanion(peer: CompanionPeer, address: String?, name: String?) {
+    val slot = peer.slot
     val previous = companionDetails.value[slot]
-    val displayName = name?.trim()?.takeIf { it.isNotEmpty() && it != address } ?: previous?.name
-    val updated = PairedCompanion(slot, address, displayName)
+    val lastAddress = address ?: previous?.address
+    val displayName = name?.trim()?.takeIf { it.isNotEmpty() && it != lastAddress } ?: previous?.name
+    val updated = PairedCompanion(slot, peer.number, lastAddress, displayName)
     if (previous == updated) return
     companionDetails.value += slot to updated
     networkPreferences.edit()
-        .putString(companionAddressKey(slot), address)
+        .putString(companionAddressKey(slot), lastAddress)
         .putString(companionNameKey(slot), displayName)
         .apply()
   }
@@ -346,7 +355,7 @@ internal constructor(
                 for (peer in peers) {
                   val address = addresses[peer.publicKey] ?: continue
                   val name = companionDetails.value[peer.slot]?.name ?: names[address]
-                  rememberCompanion(peer.slot, address, name)
+                  rememberCompanion(peer, address, name)
                 }
               }
             }

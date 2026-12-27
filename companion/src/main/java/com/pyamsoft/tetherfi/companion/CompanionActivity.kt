@@ -42,7 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.pyamsoft.tetherfi.wireguard.CompanionAddress
+import com.pyamsoft.tetherfi.wireguard.LocalDeviceName
 import com.pyamsoft.tetherfi.wireguard.PairingProtocol
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -84,8 +84,8 @@ internal class CompanionActivity : ComponentActivity() {
     val status by CompanionVpnService.status.collectAsState()
     val pairedPhone by remember { store.observePhoneDetails() }
         .collectAsState(initial = remember { store.phoneDetails() })
-    var companionSlot by remember { mutableStateOf(store.load()?.companionSlot) }
-    val paired = companionSlot != null
+    var paired by remember { mutableStateOf(store.load() != null) }
+    val deviceName = remember { LocalDeviceName.read(this) }
     var code by remember { mutableStateOf("") }
     var address by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
@@ -109,13 +109,12 @@ internal class CompanionActivity : ComponentActivity() {
       message = null
       scope.launch {
         try {
-          companionSlot =
-              withContext(Dispatchers.IO) {
-                val keys = store.loadOrCreateKeys()
-                val enrollment = WifiHosts(this@CompanionActivity).pair(keys, code, address)
-                store.savePairing(enrollment)
-                enrollment.companionSlot
-              }
+          withContext(Dispatchers.IO) {
+            val keys = store.loadOrCreateKeys()
+            val enrollment = WifiHosts(this@CompanionActivity).pair(keys, code, address)
+            store.savePairing(enrollment)
+          }
+          paired = true
           code = ""
           enableVpn()
         } catch (e: CancellationException) {
@@ -148,9 +147,7 @@ internal class CompanionActivity : ComponentActivity() {
       ) {
         Text(getString(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
         if (paired) {
-          companionSlot?.let {
-            Text(getString(R.string.paired_as, CompanionAddress.number(it)))
-          }
+          deviceName?.let { Text(getString(R.string.this_device_name, it)) }
           pairedPhone.name?.let { Text(getString(R.string.paired_phone_name, it)) }
           pairedPhone.address?.let { Text(getString(R.string.paired_phone_address, it)) }
           Text(
@@ -202,7 +199,7 @@ internal class CompanionActivity : ComponentActivity() {
                   try {
                     withContext(Dispatchers.IO) { store.forget() }
                     stopService(Intent(this@CompanionActivity, CompanionVpnService::class.java))
-                    companionSlot = null
+                    paired = false
                     message = null
                   } catch (e: CancellationException) {
                     throw e

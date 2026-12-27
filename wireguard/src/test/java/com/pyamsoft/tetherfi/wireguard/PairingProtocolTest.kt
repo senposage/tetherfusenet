@@ -1,5 +1,7 @@
 package com.pyamsoft.tetherfi.wireguard
 
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -38,11 +40,24 @@ class PairingProtocolTest {
     val ssl = SSLContext.getInstance("TLS").apply { init(keyManagers.keyManagers, null, null) }
     val clientKey = Base64.getEncoder().encodeToString(ByteArray(32) { 17 })
     val serverKey = Base64.getEncoder().encodeToString(ByteArray(32) { 42 })
+    val companionDetails = PairingProtocol.DeviceDetails("Test companion")
+    val phoneDetails = PairingProtocol.DeviceDetails("Test phone")
     val loopback = InetAddress.getLoopbackAddress()
     val executor = Executors.newSingleThreadExecutor()
     try {
       ssl.serverSocketFactory.createServerSocket(0, 1, loopback).use { listener ->
         val serve = executor.submit {
+          listener.accept().use { peer ->
+            peer.soTimeout = 8000
+            val output = DataOutputStream(peer.outputStream)
+            val request =
+                PairingProtocol.readRequest(DataInputStream(peer.inputStream), output, pin) { code }
+                    as PairingProtocol.Request.Enroll
+            assertEquals(clientKey, request.publicKey)
+            assertTrue(request.supportsAssignedAddress)
+            assertEquals(companionDetails, request.details)
+            PairingProtocol.writeResponse(output, PairingProtocol.Response(serverKey, 261, phoneDetails))
+          }
           listener.accept().use { peer ->
             peer.soTimeout = 8000
             val output = DataOutputStream(peer.outputStream)
@@ -100,6 +115,23 @@ class PairingProtocolTest {
             assertThrows(IOException::class.java) { (peer as SSLSocket).startHandshake() }
           }
         }
+        PairingProtocol.enrollmentTls()
+            .socketFactory
+            .createSocket(loopback, listener.localPort)
+            .use { peer ->
+              peer.soTimeout = 8000
+              assertEquals(
+                  PairingProtocol.Response(serverKey, 261, phoneDetails),
+                  PairingProtocol.enroll(
+                      DataInputStream(peer.inputStream),
+                      DataOutputStream(peer.outputStream),
+                      pin,
+                      code,
+                      clientKey,
+                      details = companionDetails,
+                  ),
+              )
+            }
         PairingProtocol.enrollmentTls()
             .socketFactory
             .createSocket(loopback, listener.localPort)
@@ -193,6 +225,25 @@ class PairingProtocolTest {
     } finally {
       executor.shutdownNow()
     }
+  }
+
+  @Test
+  fun detectsAnOlderHostBeforeSendingTheDeviceName() {
+    val code = PairingProtocol.issuePin()
+    val publicKey = Base64.getEncoder().encodeToString(ByteArray(32) { 17 })
+    val output = ByteArrayOutputStream()
+
+    assertThrows(PairingProtocol.EnrollmentDetailsUnsupported::class.java) {
+      PairingProtocol.enroll(
+          DataInputStream(ByteArrayInputStream(byteArrayOf())),
+          DataOutputStream(output),
+          ByteArray(16),
+          code,
+          publicKey,
+          details = PairingProtocol.DeviceDetails("Test companion"),
+      )
+    }
+    assertEquals(2, output.size())
   }
 
   private fun createIdentity(): KeyStore {

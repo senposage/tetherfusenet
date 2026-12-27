@@ -193,22 +193,23 @@ internal fun WireGuardSettings(gateway: WireGuardGateway, modifier: Modifier = M
               )
             }
             for (companion in companions) {
-              val number = CompanionAddress.number(companion.slot)
-              val slotLabel = stringResource(R.string.wireguard_paired_device, number)
-              val remove =
-                  stringResource(R.string.wireguard_remove_device_named, companion.name ?: slotLabel)
+              val slotLabel = stringResource(R.string.wireguard_paired_device, companion.number)
+              val label = companion.name ?: companion.address ?: slotLabel
+              val remove = stringResource(R.string.wireguard_remove_device_named, label)
               Row(
                   modifier = Modifier.fillMaxWidth(),
                   horizontalArrangement = Arrangement.SpaceBetween,
                   verticalAlignment = Alignment.CenterVertically,
               ) {
                 Column(modifier = Modifier.weight(1f)) {
-                  Text(companion.name ?: slotLabel, style = MaterialTheme.typography.titleSmall)
-                  if (companion.name != null) Text(slotLabel, style = MaterialTheme.typography.bodyMedium)
-                  Text(
-                      companion.address ?: stringResource(R.string.wireguard_address_pending),
-                      style = MaterialTheme.typography.bodyMedium,
-                  )
+                  Text(label, style = MaterialTheme.typography.titleSmall)
+                  if (label != slotLabel) Text(slotLabel, style = MaterialTheme.typography.bodyMedium)
+                  if (companion.address != label) {
+                    Text(
+                        companion.address ?: stringResource(R.string.wireguard_address_pending),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                  }
                 }
                 TextButton(
                     enabled = !busy,

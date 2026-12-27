@@ -8,6 +8,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.wifi.WifiManager
 import android.os.Build
+import com.pyamsoft.tetherfi.wireguard.LocalDeviceName
 import com.pyamsoft.tetherfi.wireguard.PairingProtocol
 import com.pyamsoft.tetherfi.wireguard.WireGuardNative
 import java.io.DataInputStream
@@ -25,12 +26,14 @@ import javax.net.ssl.SSLSocket
 internal class WifiHosts(context: Context) {
   val connectivity = checkNotNull(context.getSystemService(ConnectivityManager::class.java))
   private val wifi = context.applicationContext.getSystemService(WifiManager::class.java)
+  private val deviceName by lazy { LocalDeviceName.read(context) }
 
   class Enrollment(
       val certificate: ByteArray,
       val serverKey: String,
       val address: Inet4Address,
       val companionSlot: Int,
+      val phoneName: String? = null,
   )
 
   data class Host(val network: Network, val address: Inet4Address) {
@@ -60,7 +63,19 @@ internal class WifiHosts(context: Context) {
           )
         }
 
-    fun enroll(ssl: SSLContext, pin: String, publicKey: String): Enrollment =
+    fun enroll(ssl: SSLContext, pin: String, publicKey: String, deviceName: String?): Enrollment =
+        try {
+          enrollOnce(ssl, pin, publicKey, PairingProtocol.DeviceDetails(deviceName))
+        } catch (_: PairingProtocol.EnrollmentDetailsUnsupported) {
+          enrollOnce(ssl, pin, publicKey, details = null)
+        }
+
+    private fun enrollOnce(
+        ssl: SSLContext,
+        pin: String,
+        publicKey: String,
+        details: PairingProtocol.DeviceDetails?,
+    ): Enrollment =
         connect(ssl) { socket ->
           socket.soTimeout = PairingProtocol.ENROLLMENT_TIMEOUT_MS
           val certificate =
@@ -72,8 +87,15 @@ internal class WifiHosts(context: Context) {
                   certificate,
                   pin,
                   publicKey,
+                  details = details,
               )
-          Enrollment(certificate, response.serverKey, address, checkNotNull(response.companionSlot))
+          Enrollment(
+              certificate,
+              response.serverKey,
+              address,
+              checkNotNull(response.companionSlot),
+              response.details?.name,
+          )
         }
 
     private inline fun <R> connect(ssl: SSLContext, action: (SSLSocket) -> R): R {
@@ -157,7 +179,7 @@ internal class WifiHosts(context: Context) {
     val ssl = PairingProtocol.enrollmentTls()
     for (host in hosts) {
       try {
-        return host.enroll(ssl, pin, profile.publicKey)
+        return host.enroll(ssl, pin, profile.publicKey, deviceName)
       } catch (e: PairingProtocol.Rejected) {
         throw e
       } catch (_: IOException) {

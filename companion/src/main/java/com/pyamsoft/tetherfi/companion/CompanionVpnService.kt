@@ -20,6 +20,7 @@ import com.pyamsoft.tetherfi.wireguard.CompanionAddress
 import com.pyamsoft.tetherfi.wireguard.LocalDeviceName
 import com.pyamsoft.tetherfi.wireguard.PairingProtocol
 import com.pyamsoft.tetherfi.wireguard.WireGuardNative
+import java.io.EOFException
 import java.io.IOException
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
@@ -179,6 +180,8 @@ internal class CompanionVpnService : VpnService() {
 
   private class ActiveTunnel(val host: WifiHosts.Host, val recovery: TunnelRecovery) {
     var exchangedDetails = false
+    var detailAttempts = 0
+    var nextDetailAttempt = 0L
   }
 
   private suspend fun followWifi(profile: PairingStore.Profile, tls: javax.net.ssl.SSLContext) {
@@ -222,9 +225,15 @@ internal class CompanionVpnService : VpnService() {
             if (it.recovery.connected) "WireGuard connected"
             else "Waiting for the WireGuard handshake",
         )
-        if (it.recovery.connected && !it.exchangedDetails) {
-          it.exchangedDetails = true
-          exchangeDeviceNames(it.host, tls, profile)
+        if (
+            it.recovery.connected &&
+                !it.exchangedDetails &&
+                it.detailAttempts < 3 &&
+                now >= it.nextDetailAttempt
+        ) {
+          it.detailAttempts++
+          it.nextDetailAttempt = now + 10_000L
+          it.exchangedDetails = exchangeDeviceNames(it.host, tls, profile)
         }
       }
       val interval = if (tunnel?.recovery?.connected == false) 2_500L else 10_000L
@@ -236,15 +245,18 @@ internal class CompanionVpnService : VpnService() {
       host: WifiHosts.Host,
       tls: javax.net.ssl.SSLContext,
       profile: PairingStore.Profile,
-  ) {
-    try {
-      val address = host.address.hostAddress ?: return
+  ): Boolean {
+    return try {
+      val address = host.address.hostAddress ?: return false
       val reply = host.exchangeDetails(tls, profile.keys.publicKey, LocalDeviceName.read(this))
-      if (reply?.serverKey == profile.serverKey) {
-        store.rememberPhoneDetails(profile, address, reply.details?.name)
-      }
+      if (reply?.serverKey != profile.serverKey) return false
+      store.rememberPhoneDetails(profile, address, reply.details?.name)
+      true
+    } catch (_: EOFException) {
+      // Older phones close the socket if they do not recognize this request.
+      true
     } catch (_: IOException) {
-      // Older phones can still be paired and used by IP address.
+      false
     }
   }
 

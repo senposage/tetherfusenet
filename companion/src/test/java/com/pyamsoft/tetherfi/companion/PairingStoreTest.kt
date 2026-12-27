@@ -44,7 +44,7 @@ class PairingStoreTest {
     val address = InetAddress.getByAddress(byteArrayOf(10, 0, 0, 1)) as Inet4Address
     val pin = ByteArray(16) { 5 }
     val server = encodedKey(6)
-    PairingStore(context).savePairing(WifiHosts.Enrollment(pin, server, address, 260))
+    PairingStore(context).savePairing(WifiHosts.Enrollment(pin, server, address, 260, "Test phone"))
 
     val reloaded = checkNotNull(PairingStore(context).load())
     assertEquals(260, reloaded.companionSlot)
@@ -52,6 +52,7 @@ class PairingStoreTest {
     assertEquals("fd84:36ea:6f51::104", CompanionAddress.ipv6(reloaded.companionSlot))
     assertArrayEquals(pin, reloaded.certificatePin)
     assertEquals(server, reloaded.serverKey)
+    assertEquals("Test phone", PairingStore(context).phoneDetails().name)
   }
 
   @Test

@@ -21,7 +21,7 @@ class CompanionPeersTest {
   }
 
   @Test
-  fun removingAPeerKeepsTheOthersAndDoesNotReuseItsAddress() {
+  fun removingAPeerReusesItsNumberWithoutReusingItsAddress() {
     val original = CompanionPeers.EMPTY.add("first-key").add("second-key")
     val first = original.peers.first()
     val second = original.peers.last()
@@ -31,5 +31,19 @@ class CompanionPeersTest {
     assertEquals(listOf(second), remaining.peers)
     assertEquals(second, updated.peers.first())
     assertEquals(second.slot + 1, updated.peers.last().slot)
+    assertEquals(first.number, updated.peers.last().number)
+  }
+
+  @Test
+  fun migratesEarlierNumbersAndFillsSlotTwoAfterRemoval() {
+    val earlier = CompanionPeers.decode(listOf("companions-v2:6", "3:first-key", "4:second-key", "5:third-key"))
+    val (first, second, third) = earlier.peers
+    val updated = CompanionPeers.decode(earlier.remove(second).add("new-key").encode())
+
+    assertEquals(listOf(first, third), updated.peers.take(2))
+    val added = updated.peers.last()
+    assertEquals(2, added.number)
+    assertEquals(6, added.slot)
+    assertNotEquals(second.slot, added.slot)
   }
 }

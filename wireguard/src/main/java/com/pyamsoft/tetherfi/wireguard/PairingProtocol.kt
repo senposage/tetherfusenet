@@ -2,6 +2,7 @@ package com.pyamsoft.tetherfi.wireguard
 
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.EOFException
 import java.io.IOException
 import java.math.BigInteger
 import java.security.MessageDigest
@@ -29,6 +30,7 @@ object PairingProtocol {
   private const val ENROLL = 3
   private const val ENROLL_WITH_ADDRESS = 4
   private const val PEER_DETAILS = 5
+  private const val ENROLL_WITH_DETAILS = 6
   private const val DEVICE_NAME_LENGTH = 64
   private const val DEVICE_NAME_BYTES = DEVICE_NAME_LENGTH * 3
   private const val CERTIFICATE_PIN_SIZE = 16
@@ -37,6 +39,9 @@ object PairingProtocol {
   class Rejected :
       IOException("The pairing PIN is incorrect or expired. Generate a new PIN on the phone.")
 
+  class EnrollmentDetailsUnsupported(cause: EOFException) :
+      IOException("The phone does not accept device details during pairing", cause)
+
   sealed interface Request {
     val publicKey: String
 
@@ -44,6 +49,7 @@ object PairingProtocol {
         val pin: String,
         override val publicKey: String,
         val supportsAssignedAddress: Boolean,
+        val details: DeviceDetails? = null,
     ) : Request
 
     class Probe(override val publicKey: String) : Request
@@ -107,13 +113,15 @@ object PairingProtocol {
     return when (val command = input.readUnsignedByte()) {
       PROBE -> Request.Probe(readKey(input))
       PEER_DETAILS -> Request.Details(readKey(input), input.readDeviceName())
-      ENROLL, ENROLL_WITH_ADDRESS -> {
+      ENROLL, ENROLL_WITH_ADDRESS, ENROLL_WITH_DETAILS -> {
         val pin = claimPin()
         output.writeBoolean(pin != null)
         output.flush()
         if (pin == null) return null
         authenticate(input, output, certificate, pin, phone = true)
-        Request.Enroll(pin, readKey(input), command == ENROLL_WITH_ADDRESS)
+        val key = readKey(input)
+        val details = if (command == ENROLL_WITH_DETAILS) DeviceDetails(input.readDeviceName()) else null
+        Request.Enroll(pin, key, command != ENROLL, details)
       }
       else -> throw IOException("Unsupported pairing request")
     }
@@ -126,19 +134,35 @@ object PairingProtocol {
       pin: String,
       publicKey: String,
       requestAssignedAddress: Boolean = true,
+      details: DeviceDetails? = null,
   ): Response {
     require(isPin(pin))
+    require(details == null || requestAssignedAddress)
     output.writeByte(VERSION)
-    output.writeByte(if (requestAssignedAddress) ENROLL_WITH_ADDRESS else ENROLL)
+    output.writeByte(
+        when {
+          details != null -> ENROLL_WITH_DETAILS
+          requestAssignedAddress -> ENROLL_WITH_ADDRESS
+          else -> ENROLL
+        },
+    )
     output.flush()
-    if (!input.readBoolean()) throw Rejected()
+    val accepted =
+        try {
+          input.readBoolean()
+        } catch (e: EOFException) {
+          if (details != null) throw EnrollmentDetailsUnsupported(e)
+          throw e
+        }
+    if (!accepted) throw Rejected()
     authenticate(input, output, certificate, pin, phone = false)
     output.write(keyBytes(publicKey))
+    details?.let { output.writeDeviceName(it.name) }
     output.flush()
     val serverKey = readResponse(input) ?: throw Rejected()
     val slot = if (requestAssignedAddress) input.readUnsignedShort() else CompanionAddress.FIRST_SLOT
     if (!CompanionAddress.isValid(slot)) throw IOException("Invalid companion address assignment")
-    return Response(serverKey, slot)
+    return Response(serverKey, slot, if (details != null) DeviceDetails(input.readDeviceName()) else null)
   }
 
   fun probe(input: DataInputStream, output: DataOutputStream, publicKey: String): String? {
