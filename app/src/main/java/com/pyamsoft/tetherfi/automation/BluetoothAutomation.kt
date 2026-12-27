@@ -61,13 +61,15 @@ constructor(
         val oldIds = config.first().associationIds
         val newIds = if (replaceId == null) oldIds + id else oldIds - replaceId + id
         try {
-          manager.startObservingDevicePresence(observation(id))
+          // The companion service can report an existing connection as soon as observation starts.
           preferences.setAssociationIds(newIds)
+          manager.startObservingDevicePresence(observation(id))
           BluetoothPollingService.start(context)
         } catch (error: Exception) {
           runCatching { preferences.setAssociationIds(oldIds) }.onFailure(error::addSuppressed)
           if (id !in oldIds) {
             runCatching { disassociate(manager, id) }.onFailure(error::addSuppressed)
+            controller.onRemoved(id, immediately = oldIds.isEmpty())
           }
           throw error
         }
