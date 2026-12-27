@@ -26,7 +26,12 @@ internal class WifiHosts(context: Context) {
   val connectivity = checkNotNull(context.getSystemService(ConnectivityManager::class.java))
   private val wifi = context.applicationContext.getSystemService(WifiManager::class.java)
 
-  class Enrollment(val certificate: ByteArray, val serverKey: String, val address: Inet4Address)
+  class Enrollment(
+      val certificate: ByteArray,
+      val serverKey: String,
+      val address: Inet4Address,
+      val companionSlot: Int,
+  )
 
   data class Host(val network: Network, val address: Inet4Address) {
     val endpoint: String
@@ -46,7 +51,7 @@ internal class WifiHosts(context: Context) {
           socket.soTimeout = PairingProtocol.ENROLLMENT_TIMEOUT_MS
           val certificate =
               PairingProtocol.certificatePin(socket.session.peerCertificates[0] as X509Certificate)
-          val serverKey =
+          val response =
               PairingProtocol.enroll(
                   DataInputStream(socket.inputStream),
                   DataOutputStream(socket.outputStream),
@@ -54,7 +59,7 @@ internal class WifiHosts(context: Context) {
                   pin,
                   publicKey,
               )
-          Enrollment(certificate, serverKey, address)
+          Enrollment(certificate, response.serverKey, address, checkNotNull(response.companionSlot))
         }
 
     private inline fun <R> connect(ssl: SSLContext, action: (SSLSocket) -> R): R {

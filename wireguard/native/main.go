@@ -18,11 +18,10 @@ import (
 const mtu = 1280
 
 type gateway struct {
-	device        *device.Device
-	virtual       *packetDevice
-	stack         *stack.Stack
-	forward       *forwarder
-	companionPeer string
+	device  *device.Device
+	virtual *packetDevice
+	stack   *stack.Stack
+	forward *forwarder
 }
 
 type gatewayConfig struct {
@@ -100,25 +99,17 @@ func (g *gateway) close() {
 	g.stack.Wait()
 }
 
-func (g *gateway) setCompanionPeer(publicKey string, addrs []netip.Addr) error {
-	if g.companionPeer == publicKey {
-		return nil
-	}
+func (g *gateway) addCompanionPeer(publicKey string, addrs []netip.Addr) error {
 	var config strings.Builder
-	if g.companionPeer != "" {
-		fmt.Fprintf(&config, "public_key=%s\nremove=true\n", g.companionPeer)
+	fmt.Fprintf(&config, "public_key=%s\nreplace_allowed_ips=true\n", publicKey)
+	for _, addr := range addrs {
+		fmt.Fprintf(&config, "allowed_ip=%s\n", netip.PrefixFrom(addr, addr.BitLen()))
 	}
-	if publicKey != "" {
-		fmt.Fprintf(&config, "public_key=%s\nreplace_allowed_ips=true\n", publicKey)
-		for _, addr := range addrs {
-			fmt.Fprintf(&config, "allowed_ip=%s\n", netip.PrefixFrom(addr, addr.BitLen()))
-		}
-	}
-	if err := g.device.IpcSet(config.String()); err != nil {
-		return err
-	}
-	g.companionPeer = publicKey
-	return nil
+	return g.device.IpcSet(config.String())
+}
+
+func (g *gateway) removeCompanionPeer(publicKey string) error {
+	return g.device.IpcSet(fmt.Sprintf("public_key=%s\nremove=true\n", publicKey))
 }
 
 var _ tun.Device = (*packetDevice)(nil)

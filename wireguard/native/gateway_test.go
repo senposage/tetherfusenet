@@ -55,21 +55,59 @@ func TestGateway(t *testing.T) {
 			checkUDP(t, clientStack, udp)
 		})
 	}
-	t.Run("enroll and remove companion while standard peer stays online", func(t *testing.T) {
-		private, public := testKeys(t)
-		companionAddresses := []netip.Addr{netip.MustParseAddr("10.215.67.3"), netip.MustParseAddr("fd84:36ea:6f51::3")}
-		key, _ := ipcKey(public)
-		if err := server.setCompanionPeer(key, companionAddresses); err != nil {
-			t.Fatal(err)
+	t.Run("remove one companion without interrupting other peers", func(t *testing.T) {
+		enroll := func(ipv4, ipv6 string) (*netstack.Net, string) {
+			t.Helper()
+			private, public := testKeys(t)
+			addrs := []netip.Addr{netip.MustParseAddr(ipv4), netip.MustParseAddr(ipv6)}
+			key, err := ipcKey(public)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := server.addCompanionPeer(key, addrs); err != nil {
+				t.Fatal(err)
+			}
+			return testPeer(t, private, serverPublic, endpoint, addrs), key
 		}
-		companion := testPeer(t, private, serverPublic, endpoint, companionAddresses)
 		destination := localUnicastAddress(t, true)
-		checkTCP(t, companion, destination)
-		checkUDP(t, companion, udpEcho(t, destination))
-		if err := server.setCompanionPeer("", nil); err != nil {
+		first, _ := enroll("10.215.67.3", "fd84:36ea:6f51::3")
+		tcp := openTCP(t, first, destination)
+		defer tcp.Close()
+		checkEcho(t, tcp)
+		echo := udpEcho(t, destination)
+		udp, err := first.DialUDPAddrPort(netip.AddrPort{}, echo)
+		if err != nil {
 			t.Fatal(err)
 		}
-		checkTCP(t, clientStack, destination)
+		defer udp.Close()
+		checkEcho(t, udp)
+
+		second, secondKey := enroll("10.215.67.4", "fd84:36ea:6f51::4")
+		checkEcho(t, tcp)
+		checkEcho(t, udp)
+		revoked, err := second.DialUDPAddrPort(netip.AddrPort{}, echo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer revoked.Close()
+		checkEcho(t, revoked)
+		standard := openTCP(t, clientStack, destination)
+		defer standard.Close()
+		checkEcho(t, standard)
+
+		if err := server.removeCompanionPeer(secondKey); err != nil {
+			t.Fatal(err)
+		}
+		checkEcho(t, tcp)
+		checkEcho(t, udp)
+		checkEcho(t, standard)
+		if _, err := revoked.Write([]byte("revoked")); err != nil {
+			t.Fatal(err)
+		}
+		revoked.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+		if n, err := revoked.Read(make([]byte, 16)); n != 0 || err == nil {
+			t.Fatal("revoked peer still received traffic")
+		}
 	})
 
 	t.Run("restart same endpoint", func(t *testing.T) {
@@ -120,11 +158,18 @@ func localUnicastAddress(t *testing.T, ipv4 bool) netip.Addr {
 
 func checkTCP(t *testing.T, client *netstack.Net, destination netip.Addr) {
 	t.Helper()
+	socket := openTCP(t, client, destination)
+	defer socket.Close()
+	checkEcho(t, socket)
+}
+
+func openTCP(t *testing.T, client *netstack.Net, destination netip.Addr) net.Conn {
+	t.Helper()
 	listener, err := net.ListenTCP("tcp", net.TCPAddrFromAddrPort(netip.AddrPortFrom(destination, 0)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	t.Cleanup(func() { listener.Close() })
 	go func() {
 		if socket, err := listener.Accept(); err == nil {
 			defer socket.Close()
@@ -137,8 +182,7 @@ func checkTCP(t *testing.T, client *netstack.Net, destination netip.Addr) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer socket.Close()
-	checkEcho(t, socket)
+	return socket
 }
 
 func udpEcho(t *testing.T, destination netip.Addr) netip.AddrPort {

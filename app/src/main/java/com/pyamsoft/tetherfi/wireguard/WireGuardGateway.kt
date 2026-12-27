@@ -68,7 +68,8 @@ internal constructor(
   private var loaded = false
   private val profile = MutableStateFlow<Profile?>(null)
   val enabled = profile.map { it?.enabled == true }.distinctUntilChanged()
-  val companionPaired = profile.map { it?.companionKey != null }.distinctUntilChanged()
+  val pairedCompanions =
+      profile.map { it?.companions?.peers.orEmpty().map(CompanionPeer::slot) }.distinctUntilChanged()
   private val pairing = WireGuardPairingServer()
   val pairingCode = pairing.code
   private val mutablePairingError = MutableStateFlow<String?>(null)
@@ -99,11 +100,11 @@ internal constructor(
     data class Error(val reason: String) : Status
   }
 
-  private class Profile(
+  private data class Profile(
       val enabled: Boolean,
       val host: Keys,
       val client: Keys,
-      val companionKey: String?,
+      val companions: CompanionPeers,
   )
 
   private class Keys(val privateKey: String, val publicKey: String) {
@@ -121,7 +122,7 @@ internal constructor(
     if (loaded) return
     try {
       val fields = profileFile.readFully().decodeToString().split('\n')
-      if (fields.size !in 5..6) throw IOException("Could not read the WireGuard profile")
+      if (fields.size < 5) throw IOException("Could not read the WireGuard profile")
       val enabled =
           fields[0].toBooleanStrictOrNull()
               ?: throw IOException("Could not read the WireGuard profile")
@@ -130,7 +131,7 @@ internal constructor(
               enabled,
               Keys(fields[1], fields[2]),
               Keys(fields[3], fields[4]),
-              fields.getOrNull(5)?.ifEmpty { null },
+              CompanionPeers.decode(fields.drop(5)),
           )
     } catch (_: FileNotFoundException) {
       // A profile is created the first time WireGuard is enabled.
@@ -155,7 +156,7 @@ internal constructor(
                   enabled,
                   existing?.host ?: Keys.generate(),
                   existing?.client ?: Keys.generate(),
-                  existing?.companionKey,
+                  existing?.companions ?: CompanionPeers.EMPTY,
               )
           saveProfile(updated)
         }
@@ -163,14 +164,13 @@ internal constructor(
 
   private fun saveProfile(updated: Profile) {
     val data =
-        listOf(
+        (listOf(
                 updated.enabled.toString(),
                 updated.host.privateKey,
                 updated.host.publicKey,
                 updated.client.privateKey,
                 updated.client.publicKey,
-                updated.companionKey.orEmpty(),
-            )
+            ) + updated.companions.encode())
             .joinToString("\n")
     val output = profileFile.startWrite()
     try {
@@ -194,34 +194,41 @@ internal constructor(
         }
       }
 
-  private fun installCompanionPeer(key: String?) {
+  private fun updateNativePeer(peer: CompanionPeer, adding: Boolean) {
     val error =
-        WireGuardNative.setCompanionPeer(
-            key.orEmpty(),
-            PairingProtocol.CLIENT_IPV4,
-            PairingProtocol.CLIENT_IPV6,
-        )
+        if (adding) {
+          WireGuardNative.addCompanionPeer(
+              peer.publicKey,
+              CompanionAddress.ipv4(peer.slot),
+              CompanionAddress.ipv6(peer.slot),
+          )
+        } else {
+          WireGuardNative.removeCompanionPeer(peer.publicKey)
+        }
     if (error != null) throw IOException(error)
   }
 
-  suspend fun removeCompanion() =
+  suspend fun removeCompanion(slot: Int) =
       withContext(Dispatchers.IO) {
         profileLock.withLock {
+          loadProfile()
           val config = profile.value ?: return@withLock
-          setCompanionPeer(config, null)
-          pairing.clearCode()
+          val peer = config.companions.peers.firstOrNull { it.slot == slot } ?: return@withLock
+          updateCompanions(
+              config.copy(companions = config.companions.remove(peer)), peer, adding = false,
+          )
         }
       }
 
-  private fun setCompanionPeer(config: Profile, key: String?) {
+  private fun updateCompanions(updated: Profile, peer: CompanionPeer, adding: Boolean) {
     val listening = status.value is Status.Listening
-    if (listening) installCompanionPeer(key)
+    if (listening) updateNativePeer(peer, adding)
     try {
-      saveProfile(Profile(config.enabled, config.host, config.client, key))
+      saveProfile(updated)
     } catch (e: IOException) {
       if (listening) {
         try {
-          installCompanionPeer(config.companionKey)
+          updateNativePeer(peer, !adding)
         } catch (rollback: IOException) {
           e.addSuppressed(rollback)
         }
@@ -230,24 +237,41 @@ internal constructor(
     }
   }
 
-  private suspend fun pairingResponse(request: PairingProtocol.Request): String? =
+  private suspend fun pairingResponse(request: PairingProtocol.Request): PairingProtocol.Response? =
       profileLock.withLock {
         val config = profile.value?.takeIf { it.enabled } ?: return@withLock null
         if (status.value !is Status.Listening) return@withLock null
-        if (request is PairingProtocol.Request.Probe) {
-          return@withLock config.host.publicKey.takeIf { request.publicKey == config.companionKey }
+        val existing = config.companions.peers.firstOrNull { it.publicKey == request.publicKey }
+        when (request) {
+          is PairingProtocol.Request.Probe ->
+              existing?.let { PairingProtocol.Response(config.host.publicKey) }
+          is PairingProtocol.Request.Enroll -> {
+            if (
+                !pairing.isCurrent(request.pin) ||
+                    request.publicKey == config.host.publicKey ||
+                    request.publicKey == config.client.publicKey
+            ) {
+              return@withLock null
+            }
+            val slot = existing?.slot ?: config.companions.nextSlot
+            if (
+                !CompanionAddress.isValid(slot) ||
+                    (!request.supportsAssignedAddress && slot != CompanionAddress.FIRST_SLOT)
+            ) {
+              return@withLock null
+            }
+            if (existing == null) {
+              val updated = config.companions.add(request.publicKey)
+              updateCompanions(
+                  config.copy(companions = updated), updated.peers.last(), adding = true,
+              )
+            }
+            pairing.clearCode()
+            PairingProtocol.Response(
+                config.host.publicKey, slot.takeIf { request.supportsAssignedAddress },
+            )
+          }
         }
-        if (
-            request is PairingProtocol.Request.Enroll &&
-                pairing.isCurrent(request.pin) &&
-                request.publicKey != config.host.publicKey &&
-                request.publicKey != config.client.publicKey
-        ) {
-          if (request.publicKey != config.companionKey) setCompanionPeer(config, request.publicKey)
-          pairing.clearCode()
-          return@withLock config.host.publicKey
-        }
-        null
       }
 
   suspend fun export(uri: Uri, host: String) =
@@ -319,7 +343,7 @@ internal constructor(
         started = true
         clientActivity.monitor(WireGuardNative::latestPacketTime)
         profileLock.withLock {
-          installCompanionPeer(profile.value?.companionKey)
+          profile.value?.companions?.peers.orEmpty().forEach { updateNativePeer(it, adding = true) }
           if (mutableExportHost.value != host) {
             networkPreferences.edit().putString(LAST_HOST, host).apply()
             mutableExportHost.value = host

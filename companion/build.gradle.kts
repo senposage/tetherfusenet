@@ -34,4 +34,5 @@ dependencies {
   implementation(libs.compose.material3)
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:${libs.versions.coroutines.get()}")
   testImplementation(libs.junit)
+  testImplementation(libs.robolectric)
 }

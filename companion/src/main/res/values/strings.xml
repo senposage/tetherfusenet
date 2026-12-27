@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="app_name">TetherFuseNet Companion</string>
+  <string name="paired_as">Paired as Companion %1$d</string>
 </resources>

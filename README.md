@@ -125,6 +125,8 @@ The WireGuard listener starts and stops with the TetherFuseNet foreground servic
 2. On the phone, select **Companion**, then **Pair device** while WireGuard tethering is running.
    Enter the eight-digit PIN in Companion, choose **Pair and connect**, and approve Android's VPN
    prompt. If automatic discovery fails, enter the phone IP address shown under **Companion**.
+   Repeat with a fresh PIN for each additional device. The phone's list and each companion app
+   show the same companion number so you can identify a device before removing it.
 3. In Companion, choose **Open Android VPN settings**, select **TetherFuseNet Companion**, then turn
    on **Always-on VPN**. Leave **Block connections without VPN** off if the device should be able
    to use other Wi-Fi networks when the phone is away.
@@ -133,6 +135,8 @@ Companion keeps its private key on the Android device. It discovers the paired p
 it connects, including when the Wi-Fi Direct address changes. If the device suspends its network
 stack during sleep, Companion checks the connection and rebuilds the tunnel on wake. Android's
 Always-on setting lets the system relaunch the service if it stops.
+Paired companions can connect at the same time. Use **Remove** next to the selected companion on
+the phone to revoke just that pairing. An existing pairing is preserved when updating both apps.
 
 #### Manual WireGuard clients
 

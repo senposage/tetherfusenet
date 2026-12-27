@@ -53,7 +53,7 @@ internal fun WireGuardSettings(gateway: WireGuardGateway, modifier: Modifier = M
   val scope = rememberCoroutineScope()
   val enabled by gateway.enabled.collectAsState(initial = false)
   val status by gateway.status.collectAsState()
-  val paired by gateway.companionPaired.collectAsState(initial = false)
+  val companions by gateway.pairedCompanions.collectAsState(initial = emptyList())
   val code by gateway.pairingCode.collectAsState()
   val pairingError by gateway.pairingError.collectAsState()
   val suggestedHost by gateway.exportHost.collectAsState()
@@ -166,11 +166,7 @@ internal fun WireGuardSettings(gateway: WireGuardGateway, modifier: Modifier = M
             if (current is WireGuardGateway.Status.Listening) {
               Text(stringResource(R.string.wireguard_phone_address, current.host))
             }
-            Text(
-                stringResource(
-                    if (paired) R.string.wireguard_device_paired else R.string.wireguard_pair_setup,
-                ),
-            )
+            Text(stringResource(R.string.wireguard_pair_setup))
             pairingError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(
                 enabled =
@@ -179,7 +175,7 @@ internal fun WireGuardSettings(gateway: WireGuardGateway, modifier: Modifier = M
             ) {
               Text(
                   stringResource(
-                      if (paired) R.string.wireguard_regenerate_pin
+                      if (code != null) R.string.wireguard_regenerate_pin
                       else R.string.wireguard_pair_device,
                   ),
               )
@@ -192,9 +188,22 @@ internal fun WireGuardSettings(gateway: WireGuardGateway, modifier: Modifier = M
                   style = MaterialTheme.typography.titleMedium,
               )
             }
-            if (paired) {
-              TextButton(enabled = !busy, onClick = { runAction { gateway.removeCompanion() } }) {
-                Text(stringResource(R.string.wireguard_remove_device))
+            for (slot in companions) {
+              val number = CompanionAddress.number(slot)
+              val remove = stringResource(R.string.wireguard_remove_device_named, number)
+              Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(stringResource(R.string.wireguard_paired_device, number))
+                TextButton(
+                    enabled = !busy,
+                    onClick = { runAction { gateway.removeCompanion(slot) } },
+                    modifier = Modifier.semantics { contentDescription = remove },
+                ) {
+                  Text(stringResource(R.string.wireguard_remove_device))
+                }
               }
             }
           }

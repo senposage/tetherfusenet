@@ -15,6 +15,7 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLSocket
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -49,7 +50,26 @@ class PairingProtocolTest {
                 PairingProtocol.readRequest(DataInputStream(peer.inputStream), output, pin) { code }
                     as PairingProtocol.Request.Enroll
             assertEquals(clientKey, enrollment.publicKey)
-            PairingProtocol.writeResponse(output, serverKey)
+            assertTrue(enrollment.supportsAssignedAddress)
+            PairingProtocol.writeResponse(output, PairingProtocol.Response(serverKey, 260))
+          }
+          listener.accept().use { peer ->
+            peer.soTimeout = 8000
+            val output = DataOutputStream(peer.outputStream)
+            val enrollment =
+                PairingProtocol.readRequest(DataInputStream(peer.inputStream), output, pin) { code }
+                    as PairingProtocol.Request.Enroll
+            assertFalse(enrollment.supportsAssignedAddress)
+            PairingProtocol.writeResponse(output, PairingProtocol.Response(serverKey))
+          }
+          listener.accept().use { peer ->
+            peer.soTimeout = 8000
+            val output = DataOutputStream(peer.outputStream)
+            val probe =
+                PairingProtocol.readRequest(DataInputStream(peer.inputStream), output, pin) { null }
+                    as PairingProtocol.Request.Probe
+            assertEquals(clientKey, probe.publicKey)
+            PairingProtocol.writeResponse(output, PairingProtocol.Response(serverKey))
           }
           listener.accept().use { peer ->
             peer.soTimeout = 8000
@@ -75,7 +95,7 @@ class PairingProtocolTest {
               peer.soTimeout = 8000
               (peer as SSLSocket).startHandshake()
               assertEquals(
-                  serverKey,
+                  PairingProtocol.Response(serverKey, 260),
                   PairingProtocol.enroll(
                       DataInputStream(peer.inputStream),
                       DataOutputStream(peer.outputStream),
@@ -84,6 +104,36 @@ class PairingProtocolTest {
                       ),
                       code,
                       clientKey,
+                  ),
+              )
+            }
+        PairingProtocol.enrollmentTls()
+            .socketFactory
+            .createSocket(loopback, listener.localPort)
+            .use { peer ->
+              peer.soTimeout = 8000
+              (peer as SSLSocket).startHandshake()
+              assertEquals(
+                  PairingProtocol.Response(serverKey, CompanionAddress.FIRST_SLOT),
+                  PairingProtocol.enroll(
+                      DataInputStream(peer.inputStream),
+                      DataOutputStream(peer.outputStream),
+                      pin,
+                      code,
+                      clientKey,
+                      requestAssignedAddress = false,
+                  ),
+              )
+            }
+        PairingProtocol.pinnedTls(pin)
+            .socketFactory
+            .createSocket(loopback, listener.localPort)
+            .use { peer ->
+              peer.soTimeout = 8000
+              assertEquals(
+                  serverKey,
+                  PairingProtocol.probe(
+                      DataInputStream(peer.inputStream), DataOutputStream(peer.outputStream), clientKey,
                   ),
               )
             }

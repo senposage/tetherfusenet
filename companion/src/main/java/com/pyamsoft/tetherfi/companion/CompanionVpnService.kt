@@ -16,6 +16,7 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import com.pyamsoft.tetherfi.wireguard.CompanionAddress
 import com.pyamsoft.tetherfi.wireguard.PairingProtocol
 import com.pyamsoft.tetherfi.wireguard.WireGuardNative
 import java.io.IOException
@@ -244,8 +245,8 @@ internal class CompanionVpnService : VpnService() {
             Builder()
                 .setSession(getString(R.string.app_name))
                 .setMtu(PairingProtocol.MTU)
-                .addAddress(PairingProtocol.CLIENT_IPV4, 32)
-                .addAddress(PairingProtocol.CLIENT_IPV6, 128)
+                .addAddress(CompanionAddress.ipv4(profile.companionSlot), 32)
+                .addAddress(CompanionAddress.ipv6(profile.companionSlot), 128)
                 .addRoute("0.0.0.0", 0)
                 .addRoute("::", 0)
                 .addDnsServer("1.1.1.1")

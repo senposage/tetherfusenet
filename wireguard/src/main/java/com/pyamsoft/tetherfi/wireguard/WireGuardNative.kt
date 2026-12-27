@@ -26,7 +26,8 @@ object WireGuardNative {
 
   external fun stop()
 
-  external fun setCompanionPeer(publicKey: String, ipv4: String, ipv6: String): String?
+  external fun addCompanionPeer(publicKey: String, ipv4: String, ipv6: String): String?
+  external fun removeCompanionPeer(publicKey: String): String?
 
   external fun startClient(
       tun: Int,

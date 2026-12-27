@@ -135,27 +135,40 @@ func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_stop(env *C.JNIEnv, re
 	}
 }
 
-//export Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_setCompanionPeer
-func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_setCompanionPeer(env *C.JNIEnv, receiver C.jobject, key, ipv4, ipv6 C.jstring) C.jstring {
+//export Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_addCompanionPeer
+func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_addCompanionPeer(env *C.JNIEnv, receiver C.jobject, key, ipv4, ipv6 C.jstring) C.jstring {
 	gatewayLock.Lock()
 	defer gatewayLock.Unlock()
 	if runningGateway == nil {
 		return writeString(env, "WireGuard is not running")
 	}
-	publicKey := readString(env, key)
-	if publicKey != "" {
-		var err error
-		publicKey, err = ipcKey(publicKey)
-		if err != nil {
-			return writeString(env, err.Error())
-		}
+	publicKey, err := ipcKey(readString(env, key))
+	if err != nil {
+		return writeString(env, err.Error())
 	}
 	v4, err4 := netip.ParseAddr(readString(env, ipv4))
 	v6, err6 := netip.ParseAddr(readString(env, ipv6))
 	if err4 != nil || err6 != nil || !v4.Is4() || !v6.Is6() {
 		return writeString(env, "Invalid companion addresses")
 	}
-	if err := runningGateway.setCompanionPeer(publicKey, []netip.Addr{v4, v6}); err != nil {
+	if err := runningGateway.addCompanionPeer(publicKey, []netip.Addr{v4, v6}); err != nil {
+		return writeString(env, err.Error())
+	}
+	return 0
+}
+
+//export Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_removeCompanionPeer
+func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_removeCompanionPeer(env *C.JNIEnv, receiver C.jobject, key C.jstring) C.jstring {
+	gatewayLock.Lock()
+	defer gatewayLock.Unlock()
+	if runningGateway == nil {
+		return writeString(env, "WireGuard is not running")
+	}
+	publicKey, err := ipcKey(readString(env, key))
+	if err != nil {
+		return writeString(env, err.Error())
+	}
+	if err := runningGateway.removeCompanionPeer(publicKey); err != nil {
 		return writeString(env, err.Error())
 	}
 	return 0

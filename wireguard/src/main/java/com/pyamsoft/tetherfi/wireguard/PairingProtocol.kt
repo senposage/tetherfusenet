@@ -20,8 +20,6 @@ import org.bouncycastle.crypto.agreement.jpake.JPAKERound3Payload
 
 object PairingProtocol {
   const val PAIRING_PORT = 51821
-  const val CLIENT_IPV4 = "10.215.67.3"
-  const val CLIENT_IPV6 = "fd84:36ea:6f51::3"
   const val MTU = 1280
   const val TIMEOUT_MS = 2500
   const val ENROLLMENT_TIMEOUT_MS = 8000
@@ -29,6 +27,7 @@ object PairingProtocol {
   private const val VERSION = 1
   private const val PROBE = 2
   private const val ENROLL = 3
+  private const val ENROLL_WITH_ADDRESS = 4
   private const val CERTIFICATE_PIN_SIZE = 16
   private const val KEY_SIZE = 32
 
@@ -38,10 +37,16 @@ object PairingProtocol {
   sealed interface Request {
     val publicKey: String
 
-    class Enroll(val pin: String, override val publicKey: String) : Request
+    class Enroll(
+        val pin: String,
+        override val publicKey: String,
+        val supportsAssignedAddress: Boolean,
+    ) : Request
 
     class Probe(override val publicKey: String) : Request
   }
+
+  data class Response(val serverKey: String, val companionSlot: Int? = null)
 
   fun issuePin(): String = SecureRandom().nextInt(100_000_000).toString().padStart(PIN_LENGTH, '0')
 
@@ -88,15 +93,15 @@ object PairingProtocol {
       claimPin: () -> String?,
   ): Request? {
     if (input.readUnsignedByte() != VERSION) throw IOException("Unsupported pairing version")
-    return when (input.readUnsignedByte()) {
+    return when (val command = input.readUnsignedByte()) {
       PROBE -> Request.Probe(readKey(input))
-      ENROLL -> {
+      ENROLL, ENROLL_WITH_ADDRESS -> {
         val pin = claimPin()
         output.writeBoolean(pin != null)
         output.flush()
         if (pin == null) return null
         authenticate(input, output, certificate, pin, phone = true)
-        Request.Enroll(pin, readKey(input))
+        Request.Enroll(pin, readKey(input), command == ENROLL_WITH_ADDRESS)
       }
       else -> throw IOException("Unsupported pairing request")
     }
@@ -108,16 +113,20 @@ object PairingProtocol {
       certificate: ByteArray,
       pin: String,
       publicKey: String,
-  ): String {
+      requestAssignedAddress: Boolean = true,
+  ): Response {
     require(isPin(pin))
     output.writeByte(VERSION)
-    output.writeByte(ENROLL)
+    output.writeByte(if (requestAssignedAddress) ENROLL_WITH_ADDRESS else ENROLL)
     output.flush()
     if (!input.readBoolean()) throw Rejected()
     authenticate(input, output, certificate, pin, phone = false)
     output.write(keyBytes(publicKey))
     output.flush()
-    return readResponse(input) ?: throw Rejected()
+    val serverKey = readResponse(input) ?: throw Rejected()
+    val slot = if (requestAssignedAddress) input.readUnsignedShort() else CompanionAddress.FIRST_SLOT
+    if (!CompanionAddress.isValid(slot)) throw IOException("Invalid companion address assignment")
+    return Response(serverKey, slot)
   }
 
   fun probe(input: DataInputStream, output: DataOutputStream, publicKey: String): String? {
@@ -128,9 +137,12 @@ object PairingProtocol {
     return readResponse(input)
   }
 
-  fun writeResponse(output: DataOutputStream, serverKey: String?) {
-    output.writeBoolean(serverKey != null)
-    if (serverKey != null) output.write(keyBytes(serverKey))
+  fun writeResponse(output: DataOutputStream, response: Response?) {
+    output.writeBoolean(response != null)
+    if (response != null) {
+      output.write(keyBytes(response.serverKey))
+      response.companionSlot?.let(output::writeShort)
+    }
     output.flush()
   }
 

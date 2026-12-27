@@ -134,7 +134,10 @@ internal class WireGuardPairingServer {
     if (SystemClock.elapsedRealtime() >= expiresAt) clearCode()
   }
 
-  suspend fun serve(host: String, respond: suspend (PairingProtocol.Request) -> String?) {
+  suspend fun serve(
+      host: String,
+      respond: suspend (PairingProtocol.Request) -> PairingProtocol.Response?,
+  ) {
     val certificate =
         PairingProtocol.certificatePin(keyStore.getCertificate(KEY_ALIAS) as X509Certificate)
     (ssl.serverSocketFactory.createServerSocket() as SSLServerSocket).use { server ->

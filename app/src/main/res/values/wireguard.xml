@@ -13,8 +13,9 @@
   <string name="wireguard_pair_setup">Start sharing to pair. Join this Wi-Fi on the other device and enter the 8-digit PIN in TetherFuseNet Companion.</string>
   <string name="wireguard_pair_device">Pair device</string>
   <string name="wireguard_regenerate_pin">Generate new PIN</string>
-  <string name="wireguard_remove_device">Remove paired device</string>
-  <string name="wireguard_device_paired">Companion device paired</string>
+  <string name="wireguard_remove_device">Remove</string>
+  <string name="wireguard_remove_device_named">Remove Companion %1$d</string>
+  <string name="wireguard_paired_device">Companion %1$d</string>
   <string name="wireguard_pair_code_label">Enter this PIN in TetherFuseNet Companion within five minutes.</string>
   <string name="wireguard_export">Export .conf profile</string>
   <string name="wireguard_exported">Profile exported. Keep the file private and delete it after importing.</string>
