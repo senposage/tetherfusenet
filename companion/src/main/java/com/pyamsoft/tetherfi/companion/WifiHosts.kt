@@ -22,8 +22,11 @@ import java.net.Socket
 import java.security.cert.X509Certificate
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
+import javax.inject.Inject
+import javax.inject.Singleton
 
-internal class WifiHosts(context: Context) {
+@Singleton
+internal class WifiHosts @Inject constructor(context: Context) {
   val connectivity = checkNotNull(context.getSystemService(ConnectivityManager::class.java))
   private val wifi = context.applicationContext.getSystemService(WifiManager::class.java)
   private val deviceName by lazy { LocalDeviceName.read(context) }

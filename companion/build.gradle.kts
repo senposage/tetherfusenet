@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
   id(libs.plugins.android.application.get().pluginId)
   alias(libs.plugins.compose.compiler)
+  alias(libs.plugins.ksp)
 }
 
 android {
@@ -30,9 +31,13 @@ dependencies {
   coreLibraryDesugaring(libs.android.desugar)
   implementation(project(":wireguard"))
   implementation(libs.androidx.activity.compose)
+  implementation(libs.androidx.dataStore)
   implementation(libs.androidx.lifecycle.compose)
   implementation(libs.compose.material3)
+  implementation(libs.dagger)
+  ksp(libs.dagger.compiler)
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:${libs.versions.coroutines.get()}")
   testImplementation(libs.junit)
+  testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.robolectric)
 }

@@ -24,12 +24,11 @@ import java.io.EOFException
 import java.io.IOException
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -41,18 +40,26 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal class CompanionVpnService : VpnService() {
-  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  @Inject internal lateinit var store: PairingStore
+  @Inject internal lateinit var wifi: WifiHosts
+  @Inject internal lateinit var dispatchers: CompanionDispatchers
+
+  private val scope = CoroutineScope(SupervisorJob())
   private val wake = Channel<Unit>(Channel.CONFLATED)
-  private val resumed = AtomicBoolean()
-  private val screenOffAt = AtomicLong()
+  private var resumed = false
+  private var screenOffAt = 0L
   private var monitor: Job? = null
-  private val store by lazy { PairingStore(this) }
-  private val wifi by lazy { WifiHosts(this) }
   private val notifications by lazy {
     checkNotNull(getSystemService(NotificationManager::class.java))
+  }
+
+  override fun onCreate() {
+    super.onCreate()
+    (application as CompanionApp).component.inject(this)
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -71,17 +78,16 @@ internal class CompanionVpnService : VpnService() {
     } else {
       startForeground(NOTIFICATION, notification)
     }
-    val paired = store.load() != null
-    if (prepare(this) != null || !paired) {
-      update(if (!paired) "Pair a phone to connect" else "Approve the VPN in Companion")
+    if (prepare(this) != null) {
+      update("Approve the VPN in Companion")
       stopSelf(startId)
       return START_NOT_STICKY
     }
     if (!active) {
       update("Waiting for paired TetherFuseNet Wi-Fi")
-      monitor = scope.launch {
+      monitor = scope.launch(context = dispatchers.main) {
         // A replacement service waits for the old service to close its native tunnel.
-        owner.withLock { watchWifi() }
+        owner.withLock { watchWifi(startId) }
       }
     }
     wake.trySend(Unit)
@@ -119,14 +125,17 @@ internal class CompanionVpnService : VpnService() {
       object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
           val now = SystemClock.elapsedRealtime()
-          when (intent.action) {
-            Intent.ACTION_SCREEN_OFF -> screenOffAt.set(now)
-            Intent.ACTION_SCREEN_ON -> {
-              val since = screenOffAt.getAndSet(0L)
-              if (since == 0L || now - since >= 15_000L) resumed.set(true)
-              wake.trySend(Unit)
+          scope.launch(context = dispatchers.main) {
+            when (intent.action) {
+              Intent.ACTION_SCREEN_OFF -> screenOffAt = now
+              Intent.ACTION_SCREEN_ON -> {
+                val since = screenOffAt
+                screenOffAt = 0L
+                if (since == 0L || now - since >= 15_000L) resumed = true
+                wake.trySend(Unit)
+              }
+              Intent.ACTION_USER_PRESENT -> wake.trySend(Unit)
             }
-            Intent.ACTION_USER_PRESENT -> wake.trySend(Unit)
           }
         }
       }
@@ -146,9 +155,21 @@ internal class CompanionVpnService : VpnService() {
         }
       }
 
-  private suspend fun watchWifi() {
-    val profile = store.load() ?: return
-    val tls = PairingProtocol.pinnedTls(profile.certificatePin)
+  private suspend fun watchWifi(startId: Int) {
+    val profile =
+        try {
+          store.load()
+        } catch (_: IOException) {
+          update("Could not load the paired phone")
+          stopSelf(startId)
+          return
+        }
+    if (profile == null) {
+      update("Pair a phone to connect")
+      stopSelf(startId)
+      return
+    }
+    val tls = withContext(dispatchers.io) { PairingProtocol.pinnedTls(profile.certificatePin) }
     val screenActions =
         IntentFilter().apply {
           addAction(Intent.ACTION_SCREEN_OFF)
@@ -174,7 +195,7 @@ internal class CompanionVpnService : VpnService() {
       stopSelf()
     } finally {
       unregisterReceiver(screen)
-      WireGuardNative.stopClient()
+      withContext(NonCancellable + dispatchers.io) { WireGuardNative.stopClient() }
     }
   }
 
@@ -188,21 +209,26 @@ internal class CompanionVpnService : VpnService() {
     var tunnel: ActiveTunnel? = null
     var lastAddress = profile.lastAddress
     while (currentCoroutineContext().isActive) {
-      val candidates = wifi.snapshot(lastAddress?.let { WifiHosts.parseAddress(it) })
+      val candidates = withContext(dispatchers.io) {
+        wifi.snapshot(lastAddress?.let { WifiHosts.parseAddress(it) })
+      }
       val now = SystemClock.elapsedRealtime()
-      val woke = resumed.getAndSet(false)
+      val woke = resumed
+      resumed = false
       val active = tunnel
+      val handshake =
+          if (active == null) 0L else withContext(dispatchers.io) { WireGuardNative.clientHandshakeTime() }
       if (
           active != null &&
               (active.host !in candidates ||
-                  active.recovery.shouldRebuild(now, woke, WireGuardNative.clientHandshakeTime()))
+                  active.recovery.shouldRebuild(now, woke, handshake))
       ) {
-        WireGuardNative.stopClient()
+        withContext(dispatchers.io) { WireGuardNative.stopClient() }
         tunnel = null
       }
 
       if (tunnel == null) {
-        val host = findPairedHost(candidates, tls, profile)
+        val host = withContext(dispatchers.io) { findPairedHost(candidates, tls, profile) }
         currentCoroutineContext().ensureActive()
         if (host != null) {
           val address = host.address.hostAddress
@@ -211,8 +237,10 @@ internal class CompanionVpnService : VpnService() {
             store.rememberPhoneDetails(profile, address)
           }
           try {
-            establish(host, profile)
+            withContext(dispatchers.io) { establish(host, profile) }
             tunnel = ActiveTunnel(host, TunnelRecovery(SystemClock.elapsedRealtime()))
+          } catch (e: CancellationException) {
+            throw e
           } catch (e: Exception) {
             update(e.message ?: "Could not start WireGuard. Retrying.")
           }
@@ -233,7 +261,8 @@ internal class CompanionVpnService : VpnService() {
         ) {
           it.detailAttempts++
           it.nextDetailAttempt = now + 10_000L
-          it.exchangedDetails = exchangeDeviceNames(it.host, tls, profile)
+          it.exchangedDetails =
+              withContext(dispatchers.io) { exchangeDeviceNames(it.host, tls, profile) }
         }
       }
       val interval = if (tunnel?.recovery?.connected == false) 2_500L else 10_000L
@@ -241,7 +270,7 @@ internal class CompanionVpnService : VpnService() {
     }
   }
 
-  private fun exchangeDeviceNames(
+  private suspend fun exchangeDeviceNames(
       host: WifiHosts.Host,
       tls: javax.net.ssl.SSLContext,
       profile: PairingStore.Profile,
@@ -311,9 +340,10 @@ internal class CompanionVpnService : VpnService() {
   }
 
   override fun onRevoke() {
-    scope.cancel()
-    update("VPN permission was revoked")
-    stopSelf()
+    scope.launch(context = dispatchers.main) {
+      update("VPN permission was revoked")
+      stopSelf()
+    }
   }
 
   override fun onDestroy() {

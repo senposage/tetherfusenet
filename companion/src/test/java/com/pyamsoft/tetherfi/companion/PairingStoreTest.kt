@@ -3,17 +3,21 @@ package com.pyamsoft.tetherfi.companion
 import android.app.Application
 import android.content.Context
 import android.os.Build
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.pyamsoft.tetherfi.wireguard.CompanionAddress
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.util.Base64
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.rules.TemporaryFolder
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -21,59 +25,72 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [Build.VERSION_CODES.TIRAMISU], application = Application::class, manifest = Config.NONE)
 class PairingStoreTest {
+  @get:Rule val folder = TemporaryFolder()
+
   private val context: Context
     get() = RuntimeEnvironment.getApplication()
 
   @Test
-  fun loadsAnExistingPairingWithTheOriginalAddress() {
+  fun loadsAnExistingPairingWithTheOriginalAddress() = runTest {
     writePreviousPairing("companion-pairing")
-    checkOriginalPairing(PairingStore(context))
+    checkOriginalPairing(store())
   }
 
   @Test
-  fun importsAnEarlierPairingOnceAndDoesNotRestoreItAfterForgetting() {
+  fun importsAnEarlierPairingOnceAndDoesNotRestoreItAfterForgetting() = runTest {
     writePreviousPairing("legacy-development-pairing")
-    checkOriginalPairing(PairingStore(context))
-    PairingStore(context).forget()
-    assertNull(PairingStore(context).load())
+    val store = store()
+    checkOriginalPairing(store)
+    store.forget()
+    assertNull(store.load())
+    assertEquals(false, store.paired.first())
   }
 
   @Test
-  fun savesTheAssignedAddressAcrossRestarts() {
+  fun savesTheAssignedAddressAndPhoneName() = runTest {
     writePreviousPairing("companion-pairing")
+    val store = store()
     val address = InetAddress.getByAddress(byteArrayOf(10, 0, 0, 1)) as Inet4Address
     val pin = ByteArray(16) { 5 }
     val server = encodedKey(6)
-    PairingStore(context).savePairing(WifiHosts.Enrollment(pin, server, address, 260, "Test phone"))
+    store.savePairing(WifiHosts.Enrollment(pin, server, address, 260, "Test phone"))
 
-    val reloaded = checkNotNull(PairingStore(context).load())
+    val reloaded = checkNotNull(store.load())
     assertEquals(260, reloaded.companionSlot)
     assertEquals("10.215.68.4", CompanionAddress.ipv4(reloaded.companionSlot))
     assertEquals("fd84:36ea:6f51::104", CompanionAddress.ipv6(reloaded.companionSlot))
     assertArrayEquals(pin, reloaded.certificatePin)
     assertEquals(server, reloaded.serverKey)
-    assertEquals("Test phone", PairingStore(context).phoneDetails().name)
+    assertEquals("Test phone", store.phoneDetails.first().name)
   }
 
   @Test
-  fun refreshesTheDisplayedNameAndAddressForTheCurrentPairing() = runBlocking {
+  fun refreshesTheDisplayedNameAndAddressForTheCurrentPairing() = runTest {
     writePreviousPairing("companion-pairing")
-    val store = PairingStore(context)
+    val store = store()
     val profile = checkNotNull(store.load())
     store.rememberPhoneDetails(profile, "192.168.49.1", "Test phone")
     store.rememberPhoneDetails(profile, "192.168.49.2")
     assertEquals(
         PairingStore.PhoneDetails("192.168.49.2", "Test phone"),
-        store.observePhoneDetails().first(),
+        store.phoneDetails.first(),
     )
-    assertEquals("192.168.49.2", PairingStore(context).load()?.lastAddress)
+    assertEquals("192.168.49.2", store.load()?.lastAddress)
     checkOriginalPairing(store)
 
     store.forget()
     store.rememberPhoneDetails(profile, "192.168.49.3", "Test phone")
-    assertEquals(PairingStore.PhoneDetails(null, null), store.observePhoneDetails().first())
+    assertEquals(PairingStore.PhoneDetails(null, null), store.phoneDetails.first())
   }
 
+  private fun TestScope.store(): PairingStore =
+      DataStorePairingStore(
+          PreferenceDataStoreFactory.create(
+              migrations = listOf(CompanionPairingMigration(context)),
+              scope = backgroundScope,
+              produceFile = { folder.root.resolve("companion.preferences_pb") },
+          ),
+      )
   private fun writePreviousPairing(name: String) {
     check(
         context.getSharedPreferences(name, Context.MODE_PRIVATE)
@@ -86,7 +103,7 @@ class PairingStoreTest {
     )
   }
 
-  private fun checkOriginalPairing(store: PairingStore) {
+  private suspend fun checkOriginalPairing(store: PairingStore) {
     val profile = checkNotNull(store.load())
     assertEquals(CompanionAddress.FIRST_SLOT, profile.companionSlot)
     assertEquals(encodedKey(1), profile.keys.privateKey)

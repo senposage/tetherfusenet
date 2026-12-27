@@ -42,18 +42,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import com.pyamsoft.tetherfi.wireguard.LocalDeviceName
 import com.pyamsoft.tetherfi.wireguard.PairingProtocol
+import java.io.IOException
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal class CompanionActivity : ComponentActivity() {
-  private val store by lazy { PairingStore(this) }
+  @Inject internal lateinit var store: PairingStore
+  @Inject internal lateinit var wifi: WifiHosts
+  @Inject internal lateinit var dispatchers: CompanionDispatchers
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    (application as CompanionApp).component.inject(this)
     setContent {
       MaterialTheme(
           colorScheme =
@@ -68,8 +74,21 @@ internal class CompanionActivity : ComponentActivity() {
 
   override fun onResume() {
     super.onResume()
-    if (store.load() != null && hasLocalNetworkPermission() && VpnService.prepare(this) == null) {
-      CompanionVpnService.start(this)
+    lifecycleScope.launch(context = dispatchers.main) {
+      val paired =
+          try {
+            store.load() != null
+          } catch (_: IOException) {
+            false
+          }
+      if (
+          paired &&
+              lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+              hasLocalNetworkPermission() &&
+              VpnService.prepare(this@CompanionActivity) == null
+      ) {
+        CompanionVpnService.start(this@CompanionActivity)
+      }
     }
   }
 
@@ -82,9 +101,8 @@ internal class CompanionActivity : ComponentActivity() {
   private fun Setup() {
     val scope = rememberCoroutineScope()
     val status by CompanionVpnService.status.collectAsState()
-    val pairedPhone by remember { store.observePhoneDetails() }
-        .collectAsState(initial = remember { store.phoneDetails() })
-    var paired by remember { mutableStateOf(store.load() != null) }
+    val pairedPhone by store.phoneDetails.collectAsState(initial = PairingStore.PhoneDetails())
+    val paired by store.paired.collectAsState(initial = null)
     val deviceName = remember { LocalDeviceName.read(this) }
     var code by remember { mutableStateOf("") }
     var address by remember { mutableStateOf("") }
@@ -101,20 +119,21 @@ internal class CompanionActivity : ComponentActivity() {
       if (approval == null) CompanionVpnService.start(this) else vpnApproval.launch(approval)
     }
     fun configure() {
-      if (paired) {
+      if (paired == true) {
         enableVpn()
         return
       }
       busy = true
       message = null
+      val submittedCode = code
+      val submittedAddress = address
       scope.launch {
         try {
-          withContext(Dispatchers.IO) {
+          withContext(dispatchers.io) {
             val keys = store.loadOrCreateKeys()
-            val enrollment = WifiHosts(this@CompanionActivity).pair(keys, code, address)
+            val enrollment = wifi.pair(keys, submittedCode, submittedAddress)
             store.savePairing(enrollment)
           }
-          paired = true
           code = ""
           enableVpn()
         } catch (e: CancellationException) {
@@ -146,7 +165,7 @@ internal class CompanionActivity : ComponentActivity() {
           verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
         Text(getString(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
-        if (paired) {
+        if (paired == true) {
           deviceName?.let { Text(getString(R.string.this_device_name, it)) }
           pairedPhone.name?.let { Text(getString(R.string.paired_phone_name, it)) }
           pairedPhone.address?.let { Text(getString(R.string.paired_phone_address, it)) }
@@ -197,9 +216,8 @@ internal class CompanionActivity : ComponentActivity() {
                 busy = true
                 scope.launch {
                   try {
-                    withContext(Dispatchers.IO) { store.forget() }
+                    store.forget()
                     stopService(Intent(this@CompanionActivity, CompanionVpnService::class.java))
-                    paired = false
                     message = null
                   } catch (e: CancellationException) {
                     throw e
@@ -213,7 +231,7 @@ internal class CompanionActivity : ComponentActivity() {
           ) {
             Text("Forget phone")
           }
-        } else {
+        } else if (paired == false) {
           Text(
               "Join the phone’s TetherFuseNet Wi-Fi with the Wi-Fi proxy set to None. On the phone, open WireGuard tethering and select Pair device.",
           )
