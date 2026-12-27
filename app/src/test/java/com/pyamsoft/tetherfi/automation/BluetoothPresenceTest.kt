@@ -130,4 +130,18 @@ class BluetoothPresenceTest {
     presence.recordConnected(2)
     assertEquals(snapshotRevision, presence.revision(1))
   }
+
+  @Test
+  fun `stopping monitoring invalidates snapshots for connected and idle devices`() {
+    val presence = BluetoothPresence()
+    presence.recordConnected(1)
+    val connectedRevision = presence.revision(1)
+    val idleRevision = presence.revision(2)
+
+    presence.clear()
+
+    assertEquals(null, presence.activeDeviceId)
+    assertFalse(connectedRevision == presence.revision(1))
+    assertFalse(idleRevision == presence.revision(2))
+  }
 }

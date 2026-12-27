@@ -16,21 +16,25 @@
 
 package com.pyamsoft.tetherfi.automation
 
+import javax.inject.Inject
+
 /** Main-thread state shared by the event listener and polling service. */
-internal class BluetoothPresence {
+internal class BluetoothPresence @Inject constructor() {
   private val revisions = mutableMapOf<Int, Long>()
   private val connectedIds = mutableSetOf<Int>()
+  private var lastRevision = 0L
+  private var clearedRevision = 0L
 
   var activeDeviceId: Int? = null
     private set
 
-  fun revision(id: Int): Long = revisions[id] ?: 0L
+  fun revision(id: Int): Long = revisions[id] ?: clearedRevision
 
   fun isActiveAndConnected(id: Int): Boolean = activeDeviceId == id && id in connectedIds
 
   /** Returns true for a device claiming an idle session or reconnecting during its grace period. */
   fun recordConnected(associationId: Int): Boolean {
-    revisions[associationId] = revision(associationId) + 1
+    revisions[associationId] = ++lastRevision
     if (!connectedIds.add(associationId)) return false
     if (activeDeviceId != null && activeDeviceId != associationId) return false
     activeDeviceId = associationId
@@ -39,7 +43,7 @@ internal class BluetoothPresence {
 
   /** Returns true when the device owning the current session disconnects. */
   fun recordDisconnected(associationId: Int): Boolean {
-    revisions[associationId] = revision(associationId) + 1
+    revisions[associationId] = ++lastRevision
     return connectedIds.remove(associationId) && activeDeviceId == associationId
   }
 
@@ -62,7 +66,9 @@ internal class BluetoothPresence {
   }
 
   fun clear() {
-    connectedIds.toList().forEach { recordDisconnected(it) }
+    connectedIds.clear()
+    revisions.clear()
+    clearedRevision = ++lastRevision
     releaseActiveDevice()
   }
 }
