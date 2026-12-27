@@ -87,7 +87,7 @@ internal class CompanionVpnService : VpnService() {
       update("Waiting for paired TetherFuseNet Wi-Fi")
       monitor = scope.launch(context = dispatchers.main) {
         // A replacement service waits for the old service to close its native tunnel.
-        owner.withLock { watchWifi(startId) }
+        owner.withLock { watchWifi() }
       }
     }
     wake.trySend(Unit)
@@ -155,18 +155,18 @@ internal class CompanionVpnService : VpnService() {
         }
       }
 
-  private suspend fun watchWifi(startId: Int) {
+  private suspend fun watchWifi() {
     val profile =
         try {
           store.load()
         } catch (_: IOException) {
           update("Could not load the paired phone")
-          stopSelf(startId)
+          stopSelf()
           return
         }
     if (profile == null) {
       update("Pair a phone to connect")
-      stopSelf(startId)
+      stopSelf()
       return
     }
     val tls = withContext(dispatchers.io) { PairingProtocol.pinnedTls(profile.certificatePin) }
