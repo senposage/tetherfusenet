@@ -16,9 +16,12 @@
 
 package com.pyamsoft.tetherfi.server.network
 
+import android.net.Network
 import com.pyamsoft.tetherfi.core.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 // https://github.com/pyamsoft/tetherfusenet/issues/154
 // https://github.com/pyamsoft/tetherfusenet/issues/331
@@ -33,6 +36,7 @@ internal class PassthroughSocketBinder @Inject internal constructor() : SocketBi
   }
 
   companion object {
-    private val NOOP_BOUND = SocketBinder.NetworkBinder { null }
+    private val defaultNetwork = MutableStateFlow<Network?>(null).asStateFlow()
+    private val NOOP_BOUND = SocketBinder.NetworkBinder { defaultNetwork }
   }
 }

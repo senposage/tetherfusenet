@@ -425,7 +425,8 @@ internal constructor(
     var started = false
     try {
       socketBinder.withMobileDataNetworkActive { binder ->
-        val preferred = binder.resolvePreferredNetwork()?.networkHandle ?: 0L
+        val preferredNetwork = binder.preferredNetwork()
+        val preferred = preferredNetwork.value?.networkHandle ?: 0L
         val current =
             preferred.takeIf { it != 0L } ?: connectivity?.activeNetwork?.networkHandle ?: 0L
         val error =
@@ -462,7 +463,7 @@ internal constructor(
               pairing.clearCode()
             }
           }
-          combine(binder.preferredNetworkChanges(), defaultNetworkChanges()) { network, default ->
+          combine(preferredNetwork, defaultNetworkChanges()) { network, default ->
                 val handle = network?.networkHandle ?: 0L
                 handle to (if (handle == 0L) default else handle)
               }

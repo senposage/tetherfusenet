@@ -54,7 +54,7 @@ protected constructor(
                   onClosing = onClosing,
                   onClosed = onClosed,
                   onError = onError,
-                  resolveAndroidPreferredNetwork = { binder.resolvePreferredNetwork() },
+                  resolveAndroidPreferredNetwork = { binder.preferredNetwork().value },
               )
 
           Timber.d { "Netty server started: ${hostConnection.hostName} $port" }

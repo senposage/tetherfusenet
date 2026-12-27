@@ -152,8 +152,6 @@ internal constructor(
       private val preferredNetwork: StateFlow<Network?>,
   ) : SocketBinder.NetworkBinder {
 
-    override fun preferredNetworkChanges(): StateFlow<Network?> = preferredNetwork
-
-    override fun resolvePreferredNetwork(): Network? = preferredNetwork.value
+    override fun preferredNetwork(): StateFlow<Network?> = preferredNetwork
   }
 }
