@@ -136,7 +136,7 @@ internal class WireGuardPairingServer {
 
   suspend fun serve(
       host: String,
-      respond: suspend (PairingProtocol.Request) -> PairingProtocol.Response?,
+      respond: suspend (PairingProtocol.Request, String?) -> PairingProtocol.Response?,
   ) {
     val certificate =
         PairingProtocol.certificatePin(keyStore.getCertificate(KEY_ALIAS) as X509Certificate)
@@ -167,7 +167,9 @@ internal class WireGuardPairingServer {
                     certificate,
                     ::claimPin,
                 )
-            if (request != null) PairingProtocol.writeResponse(output, respond(request))
+            if (request != null) {
+              PairingProtocol.writeResponse(output, respond(request, client.inetAddress.hostAddress))
+            }
           } catch (_: IOException) {
             // A connection can end early when the companion switches Wi-Fi networks.
           }

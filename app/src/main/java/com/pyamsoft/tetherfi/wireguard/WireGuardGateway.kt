@@ -7,6 +7,7 @@ import android.net.Uri
 import android.util.AtomicFile
 import com.pyamsoft.tetherfi.server.broadcast.BroadcastNetworkStatus
 import com.pyamsoft.tetherfi.server.broadcast.BroadcastNetworkStatus.ConnectionInfo
+import com.pyamsoft.tetherfi.server.broadcast.BroadcastNetworkStatus.GroupInfo
 import com.pyamsoft.tetherfi.server.clients.WireGuardClientActivity
 import com.pyamsoft.tetherfi.server.network.SocketBinder
 import com.pyamsoft.tetherfi.server.status.RunningStatus
@@ -21,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
@@ -68,8 +70,12 @@ internal constructor(
   private var loaded = false
   private val profile = MutableStateFlow<Profile?>(null)
   val enabled = profile.map { it?.enabled == true }.distinctUntilChanged()
+  private val companionDetails = MutableStateFlow<Map<Int, PairedCompanion>>(emptyMap())
   val pairedCompanions =
-      profile.map { it?.companions?.peers.orEmpty().map(CompanionPeer::slot) }.distinctUntilChanged()
+      combine(profile, companionDetails) { config, details ->
+            config?.companions?.peers.orEmpty().map { details[it.slot] ?: PairedCompanion(it.slot) }
+          }
+          .distinctUntilChanged()
   private val pairing = WireGuardPairingServer()
   val pairingCode = pairing.code
   private val mutablePairingError = MutableStateFlow<String?>(null)
@@ -99,6 +105,12 @@ internal constructor(
 
     data class Error(val reason: String) : Status
   }
+
+  data class PairedCompanion(
+      val slot: Int,
+      val address: String? = null,
+      val name: String? = null,
+  )
 
   private data class Profile(
       val enabled: Boolean,
@@ -136,6 +148,16 @@ internal constructor(
     } catch (_: FileNotFoundException) {
       // A profile is created the first time WireGuard is enabled.
     }
+    companionDetails.value =
+        profile.value?.companions?.peers.orEmpty().associate { peer ->
+          val slot = peer.slot
+          slot to
+              PairedCompanion(
+                  slot,
+                  networkPreferences.getString(companionAddressKey(slot), null),
+                  networkPreferences.getString(companionNameKey(slot), null),
+              )
+        }
     mutableExportHost.value =
         networkPreferences.getString(LAST_HOST, null)?.takeIf(::isWireGuardAddress)
             ?: DEFAULT_WIFI_DIRECT_ADDRESS
@@ -217,6 +239,11 @@ internal constructor(
           updateCompanions(
               config.copy(companions = config.companions.remove(peer)), peer, adding = false,
           )
+          companionDetails.value -= slot
+          networkPreferences.edit()
+              .remove(companionAddressKey(slot))
+              .remove(companionNameKey(slot))
+              .apply()
         }
       }
 
@@ -237,7 +264,10 @@ internal constructor(
     }
   }
 
-  private suspend fun pairingResponse(request: PairingProtocol.Request): PairingProtocol.Response? =
+  private suspend fun pairingResponse(
+      request: PairingProtocol.Request,
+      address: String?,
+  ): PairingProtocol.Response? =
       profileLock.withLock {
         val config = profile.value?.takeIf { it.enabled } ?: return@withLock null
         if (status.value !is Status.Listening) return@withLock null
@@ -245,6 +275,21 @@ internal constructor(
         when (request) {
           is PairingProtocol.Request.Probe ->
               existing?.let { PairingProtocol.Response(config.host.publicKey) }
+          is PairingProtocol.Request.Details -> {
+            // Only exchange names after WireGuard has observed this peer on the same Wi-Fi IP.
+            if (
+                existing == null ||
+                    address == null ||
+                    livePeerAddresses()[existing.publicKey] != address
+            ) {
+              return@withLock null
+            }
+            rememberCompanion(existing.slot, address, request.deviceName)
+            PairingProtocol.Response(
+                config.host.publicKey,
+                details = PairingProtocol.DeviceDetails(LocalDeviceName.read(context)),
+            )
+          }
           is PairingProtocol.Request.Enroll -> {
             if (
                 !pairing.isCurrent(request.pin) ||
@@ -266,6 +311,7 @@ internal constructor(
                   config.copy(companions = updated), updated.peers.last(), adding = true,
               )
             }
+            address?.let { rememberCompanion(slot, it) }
             pairing.clearCode()
             PairingProtocol.Response(
                 config.host.publicKey, slot.takeIf { request.supportsAssignedAddress },
@@ -273,6 +319,51 @@ internal constructor(
           }
         }
       }
+
+  private fun rememberCompanion(slot: Int, address: String, name: String? = null) {
+    val previous = companionDetails.value[slot]
+    val displayName = name?.trim()?.takeIf { it.isNotEmpty() && it != address } ?: previous?.name
+    val updated = PairedCompanion(slot, address, displayName)
+    if (previous == updated) return
+    companionDetails.value += slot to updated
+    networkPreferences.edit()
+        .putString(companionAddressKey(slot), address)
+        .putString(companionNameKey(slot), displayName)
+        .apply()
+  }
+
+  suspend fun watchCompanionDetails() = withContext(Dispatchers.IO) {
+    combine(status, broadcastStatus.onGroupInfoChanged()) { current, group -> current to group }
+        .collectLatest { (current, group) ->
+          if (current !is Status.Listening) return@collectLatest
+          val names =
+              (group as? GroupInfo.Connected)?.clients.orEmpty().associate { it.ipAddress to it.name }
+          while (true) {
+            profileLock.withLock {
+              val peers = profile.value?.companions?.peers.orEmpty()
+              if (peers.isNotEmpty()) {
+                val addresses = livePeerAddresses()
+                for (peer in peers) {
+                  val address = addresses[peer.publicKey] ?: continue
+                  val name = companionDetails.value[peer.slot]?.name ?: names[address]
+                  rememberCompanion(peer.slot, address, name)
+                }
+              }
+            }
+            delay(3_000L)
+          }
+        }
+  }
+
+  private fun livePeerAddresses(): Map<String, String> =
+      WireGuardNative.peerAddresses()
+          .lineSequence()
+          .filter { '\t' in it }
+          .associate { it.substringBefore('\t') to it.substringAfter('\t') }
+
+  private fun companionAddressKey(slot: Int) = "companion_address_$slot"
+
+  private fun companionNameKey(slot: Int) = "companion_name_$slot"
 
   suspend fun export(uri: Uri, host: String) =
       withContext(Dispatchers.IO) {

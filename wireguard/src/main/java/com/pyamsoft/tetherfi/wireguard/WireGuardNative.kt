@@ -23,6 +23,7 @@ object WireGuardNative {
   external fun updateNetwork(preferred: Long, current: Long)
 
   external fun latestPacketTime(): Long
+  external fun peerAddresses(): String
 
   external fun stop()
 

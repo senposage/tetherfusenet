@@ -7,6 +7,8 @@ import com.pyamsoft.tetherfi.wireguard.CompanionAddress
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.util.Base64
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -50,6 +52,25 @@ class PairingStoreTest {
     assertEquals("fd84:36ea:6f51::104", CompanionAddress.ipv6(reloaded.companionSlot))
     assertArrayEquals(pin, reloaded.certificatePin)
     assertEquals(server, reloaded.serverKey)
+  }
+
+  @Test
+  fun refreshesTheDisplayedNameAndAddressForTheCurrentPairing() = runBlocking {
+    writePreviousPairing("companion-pairing")
+    val store = PairingStore(context)
+    val profile = checkNotNull(store.load())
+    store.rememberPhoneDetails(profile, "192.168.49.1", "Test phone")
+    store.rememberPhoneDetails(profile, "192.168.49.2")
+    assertEquals(
+        PairingStore.PhoneDetails("192.168.49.2", "Test phone"),
+        store.observePhoneDetails().first(),
+    )
+    assertEquals("192.168.49.2", PairingStore(context).load()?.lastAddress)
+    checkOriginalPairing(store)
+
+    store.forget()
+    store.rememberPhoneDetails(profile, "192.168.49.3", "Test phone")
+    assertEquals(PairingStore.PhoneDetails(null, null), store.observePhoneDetails().first())
   }
 
   private fun writePreviousPairing(name: String) {

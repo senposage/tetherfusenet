@@ -14,8 +14,9 @@
   <string name="wireguard_pair_device">Pair device</string>
   <string name="wireguard_regenerate_pin">Generate new PIN</string>
   <string name="wireguard_remove_device">Remove</string>
-  <string name="wireguard_remove_device_named">Remove Companion %1$d</string>
+  <string name="wireguard_remove_device_named">Remove %1$s</string>
   <string name="wireguard_paired_device">Companion %1$d</string>
+  <string name="wireguard_address_pending">Address appears after the device connects</string>
   <string name="wireguard_pair_code_label">Enter this PIN in TetherFuseNet Companion within five minutes.</string>
   <string name="wireguard_export">Export .conf profile</string>
   <string name="wireguard_exported">Profile exported. Keep the file private and delete it after importing.</string>

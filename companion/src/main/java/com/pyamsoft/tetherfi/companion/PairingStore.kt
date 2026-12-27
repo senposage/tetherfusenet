@@ -7,10 +7,13 @@ import com.pyamsoft.tetherfi.wireguard.WireGuardNative
 import java.io.File
 import java.io.IOException
 import java.util.Base64
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 internal class PairingStore(context: Context) {
   private val preferences by lazy {
-    synchronized(MIGRATION_LOCK) {
+    synchronized(PREFERENCES_LOCK) {
       val current = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
       restoreLegacyPairing(context, current)
       current
@@ -74,6 +77,37 @@ internal class PairingStore(context: Context) {
     )
   }
 
+  data class PhoneDetails(val address: String?, val name: String?)
+
+  fun phoneDetails() =
+      PhoneDetails(preferences.getString(ADDRESS, null), preferences.getString(PHONE_NAME, null))
+
+  fun observePhoneDetails() =
+      callbackFlow {
+            val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+              if (key == ADDRESS || key == PHONE_NAME || key == null) trySend(phoneDetails())
+            }
+            preferences.registerOnSharedPreferenceChangeListener(listener)
+            trySend(phoneDetails())
+            awaitClose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+          }
+          .distinctUntilChanged()
+
+  fun rememberPhoneDetails(profile: Profile, address: String, name: String? = null) =
+      synchronized(PREFERENCES_LOCK) {
+        if (
+            preferences.getString(SERVER, null) != profile.serverKey ||
+                preferences.getString(PUBLIC, null) != profile.keys.publicKey
+        ) {
+          return@synchronized
+        }
+        val current = phoneDetails()
+        val updated = PhoneDetails(address, name ?: current.name)
+        if (current != updated) {
+          preferences.edit().putString(ADDRESS, updated.address).putString(PHONE_NAME, updated.name).apply()
+        }
+      }
+
   fun loadOrCreateKeys(): Keys {
     loadKeys()?.let {
       return it
@@ -100,13 +134,14 @@ internal class PairingStore(context: Context) {
     return Keys(privateKey, publicKey)
   }
 
-  fun savePairing(enrollment: WifiHosts.Enrollment) {
+  fun savePairing(enrollment: WifiHosts.Enrollment) = synchronized(PREFERENCES_LOCK) {
     if (
         !preferences
             .edit()
             .putString(PIN, Base64.getEncoder().encodeToString(enrollment.certificate))
             .putString(SERVER, enrollment.serverKey)
             .putString(ADDRESS, enrollment.address.hostAddress)
+            .remove(PHONE_NAME)
             .putInt(SLOT, enrollment.companionSlot)
             .commit()
     ) {
@@ -114,18 +149,19 @@ internal class PairingStore(context: Context) {
     }
   }
 
-  fun forget() {
+  fun forget() = synchronized(PREFERENCES_LOCK) {
     if (!preferences.edit().clear().commit()) throw IOException("Could not remove the pairing")
   }
 
   private companion object {
-    val MIGRATION_LOCK = Any()
+    val PREFERENCES_LOCK = Any()
     const val PREFERENCES = "companion-pairing"
     const val PRIVATE = "private_key"
     const val PUBLIC = "public_key"
     const val PIN = "certificate_pin"
     const val SERVER = "server_key"
     const val ADDRESS = "last_address"
+    const val PHONE_NAME = "phone_name"
     const val SLOT = "companion_slot"
   }
 }

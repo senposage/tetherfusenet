@@ -112,6 +112,32 @@ func (g *gateway) removeCompanionPeer(publicKey string) error {
 	return g.device.IpcSet(fmt.Sprintf("public_key=%s\nremove=true\n", publicKey))
 }
 
+func (g *gateway) peerAddresses() map[string]netip.Addr {
+	addresses := make(map[string]netip.Addr)
+	state, err := g.device.IpcGet()
+	if err != nil {
+		return addresses
+	}
+	var publicKey string
+	for _, line := range strings.Split(state, "\n") {
+		field, value, _ := strings.Cut(line, "=")
+		switch field {
+		case "public_key":
+			publicKey = value
+		case "endpoint":
+			endpoint, err := netip.ParseAddrPort(value)
+			if err != nil {
+				continue
+			}
+			key, err := hex.DecodeString(publicKey)
+			if err == nil && len(key) == 32 {
+				addresses[base64.StdEncoding.EncodeToString(key)] = endpoint.Addr().Unmap()
+			}
+		}
+	}
+	return addresses
+}
+
 var _ tun.Device = (*packetDevice)(nil)
 
 func main() {}

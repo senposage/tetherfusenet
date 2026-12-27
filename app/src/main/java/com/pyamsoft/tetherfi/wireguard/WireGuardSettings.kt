@@ -94,6 +94,10 @@ internal fun WireGuardSettings(gateway: WireGuardGateway, modifier: Modifier = M
     }
   }
 
+  LaunchedEffect(gateway, enabled, clientSetup) {
+    if (enabled && clientSetup == ClientSetup.COMPANION) gateway.watchCompanionDetails()
+  }
+
   val profileMime = remember {
     MimeTypeMap.getSingleton().getMimeTypeFromExtension("conf") ?: "application/octet-stream"
   }
@@ -188,18 +192,27 @@ internal fun WireGuardSettings(gateway: WireGuardGateway, modifier: Modifier = M
                   style = MaterialTheme.typography.titleMedium,
               )
             }
-            for (slot in companions) {
-              val number = CompanionAddress.number(slot)
-              val remove = stringResource(R.string.wireguard_remove_device_named, number)
+            for (companion in companions) {
+              val number = CompanionAddress.number(companion.slot)
+              val slotLabel = stringResource(R.string.wireguard_paired_device, number)
+              val remove =
+                  stringResource(R.string.wireguard_remove_device_named, companion.name ?: slotLabel)
               Row(
                   modifier = Modifier.fillMaxWidth(),
                   horizontalArrangement = Arrangement.SpaceBetween,
                   verticalAlignment = Alignment.CenterVertically,
               ) {
-                Text(stringResource(R.string.wireguard_paired_device, number))
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(companion.name ?: slotLabel, style = MaterialTheme.typography.titleSmall)
+                  if (companion.name != null) Text(slotLabel, style = MaterialTheme.typography.bodyMedium)
+                  Text(
+                      companion.address ?: stringResource(R.string.wireguard_address_pending),
+                      style = MaterialTheme.typography.bodyMedium,
+                  )
+                }
                 TextButton(
                     enabled = !busy,
-                    onClick = { runAction { gateway.removeCompanion(slot) } },
+                    onClick = { runAction { gateway.removeCompanion(companion.slot) } },
                     modifier = Modifier.semantics { contentDescription = remove },
                 ) {
                   Text(stringResource(R.string.wireguard_remove_device))

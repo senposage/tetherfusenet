@@ -73,6 +73,18 @@ class PairingProtocolTest {
           }
           listener.accept().use { peer ->
             peer.soTimeout = 8000
+            val output = DataOutputStream(peer.outputStream)
+            val details =
+                PairingProtocol.readRequest(DataInputStream(peer.inputStream), output, pin) { null }
+                    as PairingProtocol.Request.Details
+            assertEquals(clientKey, details.publicKey)
+            assertEquals("Test companion", details.deviceName)
+            PairingProtocol.writeResponse(
+                output, PairingProtocol.Response(serverKey, details = PairingProtocol.DeviceDetails("Test phone")),
+            )
+          }
+          listener.accept().use { peer ->
+            peer.soTimeout = 8000
             assertThrows(PairingProtocol.Rejected::class.java) {
               PairingProtocol.readRequest(
                   DataInputStream(peer.inputStream),
@@ -134,6 +146,21 @@ class PairingProtocolTest {
                   serverKey,
                   PairingProtocol.probe(
                       DataInputStream(peer.inputStream), DataOutputStream(peer.outputStream), clientKey,
+                  ),
+              )
+            }
+        PairingProtocol.pinnedTls(pin)
+            .socketFactory
+            .createSocket(loopback, listener.localPort)
+            .use { peer ->
+              peer.soTimeout = 8000
+              assertEquals(
+                  PairingProtocol.Response(serverKey, details = PairingProtocol.DeviceDetails("Test phone")),
+                  PairingProtocol.exchangeDetails(
+                      DataInputStream(peer.inputStream),
+                      DataOutputStream(peer.outputStream),
+                      clientKey,
+                      "Test companion",
                   ),
               )
             }

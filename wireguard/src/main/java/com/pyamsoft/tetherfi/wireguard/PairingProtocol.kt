@@ -28,6 +28,9 @@ object PairingProtocol {
   private const val PROBE = 2
   private const val ENROLL = 3
   private const val ENROLL_WITH_ADDRESS = 4
+  private const val PEER_DETAILS = 5
+  private const val DEVICE_NAME_LENGTH = 64
+  private const val DEVICE_NAME_BYTES = DEVICE_NAME_LENGTH * 3
   private const val CERTIFICATE_PIN_SIZE = 16
   private const val KEY_SIZE = 32
 
@@ -44,9 +47,17 @@ object PairingProtocol {
     ) : Request
 
     class Probe(override val publicKey: String) : Request
+
+    class Details(override val publicKey: String, val deviceName: String?) : Request
   }
 
-  data class Response(val serverKey: String, val companionSlot: Int? = null)
+  data class DeviceDetails(val name: String?)
+
+  data class Response(
+      val serverKey: String,
+      val companionSlot: Int? = null,
+      val details: DeviceDetails? = null,
+  )
 
   fun issuePin(): String = SecureRandom().nextInt(100_000_000).toString().padStart(PIN_LENGTH, '0')
 
@@ -95,6 +106,7 @@ object PairingProtocol {
     if (input.readUnsignedByte() != VERSION) throw IOException("Unsupported pairing version")
     return when (val command = input.readUnsignedByte()) {
       PROBE -> Request.Probe(readKey(input))
+      PEER_DETAILS -> Request.Details(readKey(input), input.readDeviceName())
       ENROLL, ENROLL_WITH_ADDRESS -> {
         val pin = claimPin()
         output.writeBoolean(pin != null)
@@ -137,14 +149,45 @@ object PairingProtocol {
     return readResponse(input)
   }
 
+  fun exchangeDetails(
+      input: DataInputStream,
+      output: DataOutputStream,
+      publicKey: String,
+      deviceName: String?,
+  ): Response? {
+    output.writeByte(VERSION)
+    output.writeByte(PEER_DETAILS)
+    output.write(keyBytes(publicKey))
+    output.writeDeviceName(deviceName)
+    output.flush()
+    val key = readResponse(input) ?: return null
+    return Response(key, details = DeviceDetails(input.readDeviceName()))
+  }
+
   fun writeResponse(output: DataOutputStream, response: Response?) {
     output.writeBoolean(response != null)
     if (response != null) {
       output.write(keyBytes(response.serverKey))
       response.companionSlot?.let(output::writeShort)
+      response.details?.let { output.writeDeviceName(it.name) }
     }
     output.flush()
   }
+
+  private fun DataOutputStream.writeDeviceName(name: String?) {
+    val encoded = name.displayName().orEmpty().encodeToByteArray()
+    writeByte(encoded.size)
+    write(encoded)
+  }
+
+  private fun DataInputStream.readDeviceName(): String? {
+    val size = readUnsignedByte()
+    if (size > DEVICE_NAME_BYTES) throw IOException("Invalid device name")
+    return ByteArray(size).also(::readFully).decodeToString().displayName()
+  }
+
+  private fun String?.displayName(): String? =
+      this?.filterNot(Char::isISOControl)?.trim()?.take(DEVICE_NAME_LENGTH)?.ifEmpty { null }
 
   private fun authenticate(
       input: DataInputStream,

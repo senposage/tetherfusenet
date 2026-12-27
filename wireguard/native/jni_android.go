@@ -125,6 +125,19 @@ func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_latestPacketTime(env *
 	return C.jlong(runningGateway.virtual.latestPacketTime.Load())
 }
 
+//export Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_peerAddresses
+func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_peerAddresses(env *C.JNIEnv, receiver C.jobject) C.jstring {
+	gatewayLock.Lock()
+	defer gatewayLock.Unlock()
+	var result strings.Builder
+	if runningGateway != nil {
+		for key, address := range runningGateway.peerAddresses() {
+			fmt.Fprintf(&result, "%s\t%s\n", key, address)
+		}
+	}
+	return writeString(env, result.String())
+}
+
 //export Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_stop
 func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_stop(env *C.JNIEnv, receiver C.jobject) {
 	gatewayLock.Lock()

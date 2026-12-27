@@ -46,6 +46,20 @@ internal class WifiHosts(context: Context) {
           )
         }
 
+    fun exchangeDetails(
+        ssl: SSLContext,
+        publicKey: String,
+        deviceName: String?,
+    ): PairingProtocol.Response? =
+        connect(ssl) { socket ->
+          PairingProtocol.exchangeDetails(
+              DataInputStream(socket.inputStream),
+              DataOutputStream(socket.outputStream),
+              publicKey,
+              deviceName,
+          )
+        }
+
     fun enroll(ssl: SSLContext, pin: String, publicKey: String): Enrollment =
         connect(ssl) { socket ->
           socket.soTimeout = PairingProtocol.ENROLLMENT_TIMEOUT_MS

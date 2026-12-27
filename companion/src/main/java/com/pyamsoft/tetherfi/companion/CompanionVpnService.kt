@@ -17,6 +17,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import com.pyamsoft.tetherfi.wireguard.CompanionAddress
+import com.pyamsoft.tetherfi.wireguard.LocalDeviceName
 import com.pyamsoft.tetherfi.wireguard.PairingProtocol
 import com.pyamsoft.tetherfi.wireguard.WireGuardNative
 import java.io.IOException
@@ -176,12 +177,15 @@ internal class CompanionVpnService : VpnService() {
     }
   }
 
-  private class ActiveTunnel(val host: WifiHosts.Host, val recovery: TunnelRecovery)
+  private class ActiveTunnel(val host: WifiHosts.Host, val recovery: TunnelRecovery) {
+    var exchangedDetails = false
+  }
 
   private suspend fun followWifi(profile: PairingStore.Profile, tls: javax.net.ssl.SSLContext) {
     var tunnel: ActiveTunnel? = null
+    var lastAddress = profile.lastAddress
     while (currentCoroutineContext().isActive) {
-      val candidates = wifi.snapshot(profile.lastAddress?.let { WifiHosts.parseAddress(it) })
+      val candidates = wifi.snapshot(lastAddress?.let { WifiHosts.parseAddress(it) })
       val now = SystemClock.elapsedRealtime()
       val woke = resumed.getAndSet(false)
       val active = tunnel
@@ -198,6 +202,11 @@ internal class CompanionVpnService : VpnService() {
         val host = findPairedHost(candidates, tls, profile)
         currentCoroutineContext().ensureActive()
         if (host != null) {
+          val address = host.address.hostAddress
+          if (address != null && address != lastAddress) {
+            lastAddress = address
+            store.rememberPhoneDetails(profile, address)
+          }
           try {
             establish(host, profile)
             tunnel = ActiveTunnel(host, TunnelRecovery(SystemClock.elapsedRealtime()))
@@ -213,9 +222,29 @@ internal class CompanionVpnService : VpnService() {
             if (it.recovery.connected) "WireGuard connected"
             else "Waiting for the WireGuard handshake",
         )
+        if (it.recovery.connected && !it.exchangedDetails) {
+          it.exchangedDetails = true
+          exchangeDeviceNames(it.host, tls, profile)
+        }
       }
       val interval = if (tunnel?.recovery?.connected == false) 2_500L else 10_000L
       withTimeoutOrNull(interval) { wake.receive() }
+    }
+  }
+
+  private fun exchangeDeviceNames(
+      host: WifiHosts.Host,
+      tls: javax.net.ssl.SSLContext,
+      profile: PairingStore.Profile,
+  ) {
+    try {
+      val address = host.address.hostAddress ?: return
+      val reply = host.exchangeDetails(tls, profile.keys.publicKey, LocalDeviceName.read(this))
+      if (reply?.serverKey == profile.serverKey) {
+        store.rememberPhoneDetails(profile, address, reply.details?.name)
+      }
+    } catch (_: IOException) {
+      // Older phones can still be paired and used by IP address.
     }
   }
 

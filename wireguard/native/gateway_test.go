@@ -67,10 +67,10 @@ func TestGateway(t *testing.T) {
 			if err := server.addCompanionPeer(key, addrs); err != nil {
 				t.Fatal(err)
 			}
-			return testPeer(t, private, serverPublic, endpoint, addrs), key
+			return testPeer(t, private, serverPublic, endpoint, addrs), public
 		}
 		destination := localUnicastAddress(t, true)
-		first, _ := enroll("10.215.67.3", "fd84:36ea:6f51::3")
+		first, firstPublic := enroll("10.215.67.3", "fd84:36ea:6f51::3")
 		tcp := openTCP(t, first, destination)
 		defer tcp.Close()
 		checkEcho(t, tcp)
@@ -82,7 +82,7 @@ func TestGateway(t *testing.T) {
 		defer udp.Close()
 		checkEcho(t, udp)
 
-		second, secondKey := enroll("10.215.67.4", "fd84:36ea:6f51::4")
+		second, secondPublic := enroll("10.215.67.4", "fd84:36ea:6f51::4")
 		checkEcho(t, tcp)
 		checkEcho(t, udp)
 		revoked, err := second.DialUDPAddrPort(netip.AddrPort{}, echo)
@@ -95,8 +95,21 @@ func TestGateway(t *testing.T) {
 		defer standard.Close()
 		checkEcho(t, standard)
 
+		endpoints := server.peerAddresses()
+		for _, key := range []string{firstPublic, secondPublic, clientPublic} {
+			if endpoints[key] != loopback {
+				t.Fatal("gateway did not show the client's Wi-Fi address under its own public key")
+			}
+		}
+		secondKey, err := ipcKey(secondPublic)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if err := server.removeCompanionPeer(secondKey); err != nil {
 			t.Fatal(err)
+		}
+		if _, present := server.peerAddresses()[secondPublic]; present {
+			t.Fatal("gateway still showed the revoked peer's address")
 		}
 		checkEcho(t, tcp)
 		checkEcho(t, udp)

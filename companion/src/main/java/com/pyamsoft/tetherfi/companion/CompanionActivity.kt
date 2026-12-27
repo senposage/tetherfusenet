@@ -82,6 +82,8 @@ internal class CompanionActivity : ComponentActivity() {
   private fun Setup() {
     val scope = rememberCoroutineScope()
     val status by CompanionVpnService.status.collectAsState()
+    val pairedPhone by remember { store.observePhoneDetails() }
+        .collectAsState(initial = remember { store.phoneDetails() })
     var companionSlot by remember { mutableStateOf(store.load()?.companionSlot) }
     val paired = companionSlot != null
     var code by remember { mutableStateOf("") }
@@ -149,16 +151,37 @@ internal class CompanionActivity : ComponentActivity() {
           companionSlot?.let {
             Text(getString(R.string.paired_as, CompanionAddress.number(it)))
           }
+          pairedPhone.name?.let { Text(getString(R.string.paired_phone_name, it)) }
+          pairedPhone.address?.let { Text(getString(R.string.paired_phone_address, it)) }
           Text(
               status.message,
               style = MaterialTheme.typography.titleMedium,
               color = MaterialTheme.colorScheme.primary,
           )
-          Text(
-              if (status.alwaysOn == true) "Android Always-on VPN is enabled."
-              else
-                  "Enable Always-on VPN for TetherFuseNet Companion in Android VPN settings so Android can restart it after sleep or reboot.",
-          )
+          val alwaysOn = status.alwaysOn
+          if (alwaysOn == true) {
+            Text(getString(R.string.always_on_enabled))
+          } else {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                shape = MaterialTheme.shapes.medium,
+            ) {
+              Column(
+                  modifier = Modifier.padding(14.dp),
+                  verticalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                Text(
+                    getString(
+                        if (alwaysOn == false) R.string.always_on_off
+                        else R.string.always_on_check,
+                    ),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(getString(R.string.always_on_warning))
+              }
+            }
+          }
           Button(onClick = activate) { Text("Connect now") }
           OutlinedButton(
               onClick = {

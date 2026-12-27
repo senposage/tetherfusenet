@@ -2,4 +2,10 @@
 <resources>
   <string name="app_name">TetherFuseNet Companion</string>
   <string name="paired_as">Paired as Companion %1$d</string>
+  <string name="paired_phone_address">Paired phone IP %1$s</string>
+  <string name="paired_phone_name">Paired phone %1$s</string>
+  <string name="always_on_enabled">Android Always-on VPN is enabled.</string>
+  <string name="always_on_off">Always-on VPN is off</string>
+  <string name="always_on_check">Check Always-on VPN in Android settings</string>
+  <string name="always_on_warning">You can still connect manually. Enable Always-on VPN to help Android restart Companion after sleep or a reboot.</string>
 </resources>
