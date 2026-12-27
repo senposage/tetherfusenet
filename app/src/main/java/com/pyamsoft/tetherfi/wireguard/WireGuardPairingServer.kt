@@ -1,6 +1,5 @@
 package com.pyamsoft.tetherfi.wireguard
 
-import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.io.DataInputStream
@@ -22,11 +21,11 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509ExtendedKeyManager
 import javax.inject.Inject
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 
-internal class WireGuardPairingServer @Inject constructor() {
+internal class WireGuardPairingServer
+@Inject
+constructor(private val pairingCode: WireGuardPairingCode) {
   private val keyStore by lazy {
     KeyStore.getInstance("AndroidKeyStore").apply {
       load(null)
@@ -96,44 +95,13 @@ internal class WireGuardPairingServer @Inject constructor() {
         }
     SSLContext.getInstance("TLS").apply { init(arrayOf(key), null, null) }
   }
-  private val mutableCode = MutableStateFlow<String?>(null)
-  val code = mutableCode.asStateFlow()
-  private var activeCode: String? = null
-  private var expiresAt = 0L
-  private var attempts = 0
+  val code = pairingCode.code
 
-  @Synchronized
-  fun issueCode() {
-    val issued = PairingProtocol.issuePin()
-    activeCode = issued
-    attempts = 0
-    expiresAt = SystemClock.elapsedRealtime() + CODE_LIFETIME_MS
-    mutableCode.value = issued
-  }
+  suspend fun issueCode() = pairingCode.issue()
 
-  @Synchronized
-  fun isCurrent(pin: String): Boolean {
-    expireCode()
-    return activeCode == pin
-  }
+  suspend fun isCurrent(pin: String) = pairingCode.isCurrent(pin)
 
-  @Synchronized
-  private fun claimPin(): String? {
-    expireCode()
-    if (attempts >= 5) clearCode()
-    return activeCode?.also { attempts++ }
-  }
-
-  @Synchronized
-  fun clearCode() {
-    activeCode = null
-    mutableCode.value = null
-  }
-
-  @Synchronized
-  private fun expireCode() {
-    if (SystemClock.elapsedRealtime() >= expiresAt) clearCode()
-  }
+  suspend fun clearCode() = pairingCode.clear()
 
   suspend fun serve(
       host: String,
@@ -148,7 +116,7 @@ internal class WireGuardPairingServer @Inject constructor() {
           server.supportedProtocols.filter { it == "TLSv1.2" || it == "TLSv1.3" }.toTypedArray()
       server.bind(InetSocketAddress(host, PairingProtocol.PAIRING_PORT))
       while (currentCoroutineContext().isActive) {
-        expireCode()
+        pairingCode.expire()
         val client =
             try {
               server.accept() as SSLSocket
@@ -166,7 +134,7 @@ internal class WireGuardPairingServer @Inject constructor() {
                     DataInputStream(client.inputStream),
                     output,
                     certificate,
-                    ::claimPin,
+                    pairingCode::claim,
                 )
             if (request != null) {
               PairingProtocol.writeResponse(output, respond(request, client.inetAddress.hostAddress))
@@ -182,6 +150,5 @@ internal class WireGuardPairingServer @Inject constructor() {
   private companion object {
     // Existing Keystore keys cannot be granted a new digest authorization.
     const val KEY_ALIAS = "tetherfusenet-wireguard-pairing-v2"
-    const val CODE_LIFETIME_MS = 5 * 60 * 1000L
   }
 }

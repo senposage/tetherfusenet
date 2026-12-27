@@ -75,4 +75,5 @@ androidComponents.onVariants { variant ->
 dependencies {
   implementation("org.bouncycastle:bcprov-jdk18on:1.87")
   testImplementation(libs.junit)
+  testImplementation(libs.kotlinx.coroutines.test)
 }

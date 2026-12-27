@@ -16,6 +16,7 @@ import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLSocket
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -51,7 +52,7 @@ class PairingProtocolTest {
             peer.soTimeout = 8000
             val output = DataOutputStream(peer.outputStream)
             val request =
-                PairingProtocol.readRequest(DataInputStream(peer.inputStream), output, pin) { code }
+                readRequest(DataInputStream(peer.inputStream), output, pin) { code }
                     as PairingProtocol.Request.Enroll
             assertEquals(clientKey, request.publicKey)
             assertTrue(request.supportsAssignedAddress)
@@ -62,7 +63,7 @@ class PairingProtocolTest {
             peer.soTimeout = 8000
             val output = DataOutputStream(peer.outputStream)
             val enrollment =
-                PairingProtocol.readRequest(DataInputStream(peer.inputStream), output, pin) { code }
+                readRequest(DataInputStream(peer.inputStream), output, pin) { code }
                     as PairingProtocol.Request.Enroll
             assertEquals(clientKey, enrollment.publicKey)
             assertTrue(enrollment.supportsAssignedAddress)
@@ -72,7 +73,7 @@ class PairingProtocolTest {
             peer.soTimeout = 8000
             val output = DataOutputStream(peer.outputStream)
             val enrollment =
-                PairingProtocol.readRequest(DataInputStream(peer.inputStream), output, pin) { code }
+                readRequest(DataInputStream(peer.inputStream), output, pin) { code }
                     as PairingProtocol.Request.Enroll
             assertFalse(enrollment.supportsAssignedAddress)
             PairingProtocol.writeResponse(output, PairingProtocol.Response(serverKey))
@@ -81,7 +82,7 @@ class PairingProtocolTest {
             peer.soTimeout = 8000
             val output = DataOutputStream(peer.outputStream)
             val probe =
-                PairingProtocol.readRequest(DataInputStream(peer.inputStream), output, pin) { null }
+                readRequest(DataInputStream(peer.inputStream), output, pin) { null }
                     as PairingProtocol.Request.Probe
             assertEquals(clientKey, probe.publicKey)
             PairingProtocol.writeResponse(output, PairingProtocol.Response(serverKey))
@@ -90,7 +91,7 @@ class PairingProtocolTest {
             peer.soTimeout = 8000
             val output = DataOutputStream(peer.outputStream)
             val details =
-                PairingProtocol.readRequest(DataInputStream(peer.inputStream), output, pin) { null }
+                readRequest(DataInputStream(peer.inputStream), output, pin) { null }
                     as PairingProtocol.Request.Details
             assertEquals(clientKey, details.publicKey)
             assertEquals("Test companion", details.deviceName)
@@ -101,7 +102,7 @@ class PairingProtocolTest {
           listener.accept().use { peer ->
             peer.soTimeout = 8000
             assertThrows(PairingProtocol.Rejected::class.java) {
-              PairingProtocol.readRequest(
+              readRequest(
                   DataInputStream(peer.inputStream),
                   DataOutputStream(peer.outputStream),
                   pin,
@@ -245,6 +246,13 @@ class PairingProtocolTest {
     }
     assertEquals(2, output.size())
   }
+
+  private fun readRequest(
+      input: DataInputStream,
+      output: DataOutputStream,
+      pin: ByteArray,
+      claim: () -> String?,
+  ) = runBlocking { PairingProtocol.readRequest(input, output, pin) { claim() } }
 
   private fun createIdentity(): KeyStore {
     val path = File(temp.root, "pairing-test.p12")

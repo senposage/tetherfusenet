@@ -103,11 +103,11 @@ object PairingProtocol {
     return SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
   }
 
-  fun readRequest(
+  suspend fun readRequest(
       input: DataInputStream,
       output: DataOutputStream,
       certificate: ByteArray,
-      claimPin: () -> String?,
+      claimPin: suspend () -> String?,
   ): Request? {
     if (input.readUnsignedByte() != VERSION) throw IOException("Unsupported pairing version")
     return when (val command = input.readUnsignedByte()) {

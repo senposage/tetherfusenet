@@ -53,7 +53,7 @@ class WireGuardExportTest {
                         produceFile = { File(context.cacheDir, "wireguard-test.preferences_pb") },
                     ),
                 ),
-            pairing = WireGuardPairingServer(),
+            pairing = WireGuardPairingServer(WireGuardPairingCode()),
             dispatchers = AppDispatchers.create(),
         )
     val target = File(context.cacheDir, "TetherFuseNet.conf")
