@@ -61,7 +61,7 @@ internal class ProxyForegroundService internal constructor() : Service() {
           when (action) {
             NotificationLauncher.Actions.STOP -> {
               Timber.d { "Stop received from Service" }
-              stopSelf()
+              serviceLauncher.stopForeground()
               return true
             }
           }

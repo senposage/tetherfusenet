@@ -86,7 +86,7 @@ class ServiceLauncherTest {
     launcher.stopForegroundFromBluetooth()
 
     val next = launch {
-      launcher.awaitBluetoothShutdown()
+      launcher.awaitForegroundShutdown()
       launcher.startForegroundFromBluetooth()
     }
     runCurrent()
@@ -101,6 +101,21 @@ class ServiceLauncherTest {
 
     cleanup.complete()
     next.join()
+    assertEquals(2, context.starts)
+  }
+
+  @Test
+  fun `Bluetooth waits for cleanup when Android destroys the old service`() {
+    launcher.startForegroundFromBluetooth()
+    launcher.onForegroundCreated()
+
+    val cleanup = Job()
+    launcher.onForegroundDestroyed(cleanup)
+    launcher.startForegroundFromBluetooth()
+    assertEquals(1, context.starts)
+
+    cleanup.complete()
+    launcher.startForegroundFromBluetooth()
     assertEquals(2, context.starts)
   }
 

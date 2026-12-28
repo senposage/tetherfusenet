@@ -108,6 +108,7 @@ constructor(
       presence.releaseActiveDevice()
     }
     if (!presence.recordConnected(associationId)) return
+    Timber.d { "Bluetooth association $associationId connected and requested sharing" }
     pendingStop?.cancel()
     pendingStart = appScope.launch(context = dispatchers.main) { startProxy(associationId) }
   }
@@ -151,18 +152,34 @@ constructor(
   }
 
   private suspend fun startProxy(associationId: Int) {
-    val ready =
+    val result =
         withTimeoutOrNull(HANDOFF_TIMEOUT_MS) {
-          serviceLauncher.awaitBluetoothShutdown()
-          true
+          var attempt: StartResult
+          do {
+            if (serviceLauncher.isForegroundStopping()) {
+              Timber.d { "Bluetooth sharing is waiting for the previous hotspot to stop" }
+            }
+            serviceLauncher.awaitForegroundShutdown()
+            attempt = tryStartProxy(associationId)
+          } while (attempt == StartResult.WAIT_FOR_STOP)
+          attempt
         }
-    if (ready != true) {
-      Timber.w { "Previous proxy session did not finish shutting down" }
+    if (result == null) {
+      Timber.w { "Bluetooth sharing startup did not finish before the timeout" }
       showStartError()
-      return
+    } else if (result == StartResult.FAILED) {
+      showStartError()
     }
-    if (!presence.isActiveAndConnected(associationId)) return
-    if (tileHandler.getOverallStatus() != RunningStatus.NotRunning) return
+  }
+
+  private suspend fun tryStartProxy(associationId: Int): StartResult {
+    if (serviceLauncher.isForegroundStopping()) return StartResult.WAIT_FOR_STOP
+    if (
+        !presence.isActiveAndConnected(associationId) ||
+            tileHandler.getOverallStatus() != RunningStatus.NotRunning
+    ) {
+      return StartResult.FINISHED
+    }
     var blockers = requirements.blockers()
     // Wi-Fi can still be initializing when the phone reconnects immediately after boot.
     var wifiChecks = 0
@@ -171,38 +188,47 @@ constructor(
       blockers = requirements.blockers()
       wifiChecks++
     }
-    val failed =
-        processEvent {
-          val selected =
-              try {
-                preferences.config.first().associationIds
-              } catch (error: IOException) {
-                Timber.e(error) { "Could not load Bluetooth settings before starting sharing" }
-                return@processEvent false
-              }
-          if (
-              associationId !in selected ||
-                  !presence.isActiveAndConnected(associationId) ||
-                  tileHandler.getOverallStatus() != RunningStatus.NotRunning
-          ) {
-            return@processEvent false
-          }
-          if (blockers.isNotEmpty()) {
-            Timber.w { "Bluetooth automation could not start the proxy: $blockers" }
-            return@processEvent true
-          }
+    return processEvent {
+      val selected =
           try {
-            serviceLauncher.startForegroundFromBluetooth()
-            false
-          } catch (error: IllegalStateException) {
-            Timber.e(error) { "Bluetooth automation could not start the proxy" }
-            true
-          } catch (error: SecurityException) {
-            Timber.e(error) { "Bluetooth automation lacks permission to start the proxy" }
-            true
+            preferences.config.first().associationIds
+          } catch (error: IOException) {
+            Timber.e(error) { "Could not load Bluetooth settings before starting sharing" }
+            return@processEvent StartResult.FAILED
           }
+      if (associationId !in selected || !presence.isActiveAndConnected(associationId)) {
+        return@processEvent StartResult.FINISHED
+      }
+      if (serviceLauncher.isForegroundStopping()) return@processEvent StartResult.WAIT_FOR_STOP
+      if (tileHandler.getOverallStatus() != RunningStatus.NotRunning) {
+        return@processEvent StartResult.FINISHED
+      }
+      if (blockers.isNotEmpty()) {
+        Timber.w { "Bluetooth automation could not start the proxy: $blockers" }
+        return@processEvent StartResult.FAILED
+      }
+
+      try {
+        serviceLauncher.startForegroundFromBluetooth()
+        if (serviceLauncher.isForegroundStopping()) {
+          StartResult.WAIT_FOR_STOP
+        } else {
+          StartResult.FINISHED
         }
-    if (failed) showStartError()
+      } catch (error: IllegalStateException) {
+        Timber.e(error) { "Bluetooth automation could not start the proxy" }
+        StartResult.FAILED
+      } catch (error: SecurityException) {
+        Timber.e(error) { "Bluetooth automation lacks permission to start the proxy" }
+        StartResult.FAILED
+      }
+    }
+  }
+
+  private enum class StartResult {
+    FINISHED,
+    WAIT_FOR_STOP,
+    FAILED,
   }
 
   private suspend fun showStartError() {

@@ -28,6 +28,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import org.jetbrains.annotations.VisibleForTesting
 
 @Singleton
@@ -45,7 +46,7 @@ constructor(
   private var bluetoothOwned = false
   private var manuallyStarted = false
   private var foregroundCreated = false
-  private var bluetoothShutdown: CompletableDeferred<Unit>? = null
+  private var foregroundShutdown: CompletableDeferred<Unit>? = null
 
   /** Start the service */
   @Synchronized
@@ -59,7 +60,7 @@ constructor(
   /** Start a session that will be stopped when its selected Bluetooth device disconnects. */
   @Synchronized
   fun startForegroundFromBluetooth() {
-    if (manuallyStarted || bluetoothOwned || bluetoothShutdown?.isCompleted == false) return
+    if (manuallyStarted || bluetoothOwned || foregroundCreated || isForegroundStopping()) return
     ContextCompat.startForegroundService(context, foregroundService)
     bluetoothOwned = true
   }
@@ -67,15 +68,22 @@ constructor(
   @Synchronized
   fun stopForegroundFromBluetooth() {
     if (!bluetoothOwned) return
-    if (foregroundCreated) bluetoothShutdown = CompletableDeferred()
-    if (!requestForegroundStop()) bluetoothShutdown?.complete(Unit)
+    requestForegroundStop()
   }
 
   @Synchronized fun isBluetoothOwned(): Boolean = bluetoothOwned
 
-  suspend fun awaitBluetoothShutdown() {
-    val pending = synchronized(this) { bluetoothShutdown }
-    pending?.await()
+  @Synchronized
+  fun isForegroundStopping(): Boolean =
+      foregroundShutdown?.isCompleted == false || wiDiStatus.get() == RunningStatus.Stopping
+
+  suspend fun awaitForegroundShutdown() {
+    do {
+      val pending = synchronized(this) { foregroundShutdown }
+      pending?.await()
+      // This is the host's Wi-Fi Direct service state. It does not depend on clients joining.
+      wiDiStatus.onStatus().first { it != RunningStatus.Stopping }
+    } while (isForegroundStopping())
   }
 
   /** Stop the service */
@@ -84,12 +92,22 @@ constructor(
     requestForegroundStop()
   }
 
-  private fun requestForegroundStop(): Boolean {
+  private fun requestForegroundStop() {
     Timber.d { "Stop Foreground Service!" }
-    val stopped = context.stopService(foregroundService)
+    val requestedShutdown =
+        if (foregroundCreated && foregroundShutdown?.isCompleted != false) {
+          CompletableDeferred<Unit>().also { foregroundShutdown = it }
+        } else {
+          null
+        }
+    try {
+      if (!context.stopService(foregroundService)) requestedShutdown?.complete(Unit)
+    } catch (error: RuntimeException) {
+      requestedShutdown?.complete(Unit)
+      throw error
+    }
     bluetoothOwned = false
     manuallyStarted = false
-    return stopped
   }
 
   @Synchronized
@@ -102,7 +120,12 @@ constructor(
     foregroundCreated = false
     bluetoothOwned = false
     manuallyStarted = false
-    val shutdown = bluetoothShutdown ?: return
+    val shutdown =
+        foregroundShutdown?.takeUnless { it.isCompleted }
+            ?: cleanup?.takeUnless { it.isCompleted }?.let {
+              CompletableDeferred<Unit>().also { foregroundShutdown = it }
+            }
+            ?: return
     if (cleanup == null) shutdown.complete(Unit)
     else cleanup.invokeOnCompletion { shutdown.complete(Unit) }
   }

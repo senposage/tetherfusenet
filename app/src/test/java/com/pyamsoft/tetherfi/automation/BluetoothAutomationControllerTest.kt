@@ -40,6 +40,7 @@ import kotlin.test.assertEquals
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -88,6 +89,65 @@ class BluetoothAutomationControllerTest {
   }
 
   @Test
+  fun reconnectRestartsSharingAfterThePreviousServiceFinishesCleanup() =
+      runController { controller, context, _ ->
+        controller.updateConnection(1, true)
+        runCurrent()
+        context.launcher.onForegroundCreated()
+        context.broadcast.set(RunningStatus.Running)
+        context.launcher.stopForeground()
+        context.broadcast.set(RunningStatus.Stopping)
+
+        controller.updateConnection(1, false)
+        controller.updateConnection(1, true)
+        runCurrent()
+        assertEquals(listOf("start", "stop"), context.actions)
+
+        val cleanup = Job()
+        context.launcher.onForegroundDestroyed(cleanup)
+        context.broadcast.set(RunningStatus.NotRunning)
+        runCurrent()
+        assertEquals(listOf("start", "stop"), context.actions)
+
+        cleanup.complete()
+        runCurrent()
+        assertEquals(listOf("start", "stop", "start"), context.actions)
+      }
+
+  @Test
+  fun reconnectWaitsForHotspotTeardownWithoutWaitingForAClientToJoinWifi() =
+      runController { controller, context, _ ->
+        context.broadcast.set(RunningStatus.Stopping)
+        controller.updateConnection(1, true)
+        runCurrent()
+        assertEquals(emptyList(), context.actions)
+
+        // Bluetooth is still being polled while the start request waits on the old hotspot.
+        controller.applySnapshot(controller.snapshotRevisions(setOf(1)), mapOf(1 to true))
+        context.broadcast.set(RunningStatus.NotRunning)
+        runCurrent()
+
+        assertEquals(listOf("start"), context.actions)
+      }
+
+  @Test
+  fun aPolledDisconnectCancelsAStartWaitingForHotspotTeardown() =
+      runController { controller, context, _ ->
+        context.broadcast.set(RunningStatus.Stopping)
+        controller.updateConnection(1, true)
+        runCurrent()
+        controller.applySnapshot(controller.snapshotRevisions(setOf(1)), mapOf(1 to false))
+
+        context.broadcast.set(RunningStatus.NotRunning)
+        runCurrent()
+        assertEquals(emptyList(), context.actions)
+
+        controller.updateConnection(1, true)
+        runCurrent()
+        assertEquals(listOf("start"), context.actions)
+      }
+
+  @Test
   fun removingADeviceWhileReadinessIsCheckedPreventsTheStart() = runTest {
     val readiness = CompletableDeferred<Unit>()
     withController(requirements = {
@@ -123,14 +183,18 @@ class BluetoothAutomationControllerTest {
               context = context,
               preferences = preferences,
               presence = BluetoothPresence(),
-              serviceLauncher =
-                  ServiceLauncher(context, TestService::class.java, BroadcastStatus(), ProxyStatus()),
+              serviceLauncher = context.launcher,
               requirements =
                   object : HotspotRequirements {
                     override suspend fun blockers() = requirements()
                   },
               tileHandler =
-                  TileHandler(createThreadEnforcer(debug = false), IdleNetwork, IdleProxy, dispatchers),
+                  TileHandler(
+                      createThreadEnforcer(debug = false),
+                      IdleNetwork(context.broadcast),
+                      IdleProxy,
+                      dispatchers,
+                  ),
               errorLauncher =
                   object : NotificationErrorLauncher {
                     override suspend fun showError(throwable: Throwable) = throw throwable
@@ -160,6 +224,8 @@ class BluetoothAutomationControllerTest {
 
   private class RecordingContext : ContextWrapper(RuntimeEnvironment.getApplication()) {
     val actions = mutableListOf<String>()
+    val broadcast = BroadcastStatus()
+    val launcher = ServiceLauncher(this, TestService::class.java, broadcast, ProxyStatus())
 
     override fun startForegroundService(intent: Intent): ComponentName? {
       actions.add("start")
@@ -176,9 +242,9 @@ class BluetoothAutomationControllerTest {
     override fun onBind(intent: Intent?): IBinder? = null
   }
 
-  private object IdleNetwork : BroadcastNetworkStatus {
-    override fun getCurrentStatus() = RunningStatus.NotRunning
-    override fun onStatusChanged() = flowOf(RunningStatus.NotRunning)
+  private class IdleNetwork(private val broadcast: BroadcastStatus) : BroadcastNetworkStatus {
+    override fun getCurrentStatus() = broadcast.get()
+    override fun onStatusChanged() = broadcast.onStatus()
     override fun onGroupInfoChanged() = flowOf(BroadcastNetworkStatus.GroupInfo.Empty)
     override fun onConnectionInfoChanged() = flowOf(BroadcastNetworkStatus.ConnectionInfo.Empty)
   }
