@@ -178,7 +178,7 @@ internal class WifiHosts @Inject constructor(context: Context) {
             }
     val hosts = snapshot(manual).filter { manual == null || it.address == manual }
     if (hosts.isEmpty())
-        throw IOException("Join the TetherFuseNet Wi-Fi and check the phone’s IP address")
+        throw IOException("Join the phone’s sharing Wi-Fi and check the phone’s IP address")
     val ssl = PairingProtocol.enrollmentTls()
     for (host in hosts) {
       try {
@@ -190,7 +190,7 @@ internal class WifiHosts @Inject constructor(context: Context) {
       }
     }
     throw IOException(
-        "Could not reach TetherFuseNet over Wi-Fi. Try the IP address shown in the phone’s WireGuard settings.",
+        "Could not reach the phone over Wi-Fi. Try the IP address shown in the phone’s WireGuard settings.",
     )
   }
 

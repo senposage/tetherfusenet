@@ -258,7 +258,7 @@ internal interface TFAppComponent {
       @JvmStatic
       @Named("app_icon_foreground")
       internal fun provideAppIconForegroundRes(): Int {
-        return R.mipmap.ic_launcher_foreground
+        return R.drawable.wgt_launcher_foreground
       }
 
       @Provides

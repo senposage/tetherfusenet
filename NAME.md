@@ -1,6 +1,8 @@
-# TetherFuseNet
+# Wire Guard Tether
 
-The current name of the application is TetherFuseNet.
+Wire Guard Tether is a fork of TetherFuseNet by pyamsoft.
+
+## Upstream name history
 
 Previous versions before December 09, 2025 used to be named
 "TetherFi" but the name was changed because it conflicted with

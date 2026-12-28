@@ -15,5 +15,6 @@
   ~ limitations under the License.
   -->
 <resources>
-  <color name="primary">#5B6300</color>
+  <color name="primary">#00664C</color>
+  <color name="wgt_launcher_background">#102C29</color>
 </resources>

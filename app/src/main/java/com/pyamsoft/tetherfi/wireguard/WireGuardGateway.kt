@@ -221,7 +221,7 @@ internal constructor(
       withContext(dispatchers.io) {
         profileLock.withLock {
           if (status.value !is Status.Listening || mutablePairingError.value != null) {
-            throw IOException("Start TetherFuseNet before pairing")
+            throw IOException("Start sharing before pairing")
           }
           pairing.issueCode()
         }

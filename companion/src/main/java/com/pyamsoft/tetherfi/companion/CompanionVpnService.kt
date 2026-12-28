@@ -64,11 +64,11 @@ internal class CompanionVpnService : VpnService() {
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     notifications.createNotificationChannel(
-        NotificationChannel(CHANNEL, "TetherFuseNet VPN", NotificationManager.IMPORTANCE_LOW),
+        NotificationChannel(CHANNEL, "Wire Guard Tether VPN", NotificationManager.IMPORTANCE_LOW),
     )
     val active = monitor?.isActive == true
     val notification =
-        notification(if (active) mutableStatus.value.message else "Waiting for TetherFuseNet Wi-Fi")
+        notification(if (active) mutableStatus.value.message else "Waiting for the phone’s sharing Wi-Fi")
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
       startForeground(
           NOTIFICATION,
@@ -84,7 +84,7 @@ internal class CompanionVpnService : VpnService() {
       return START_NOT_STICKY
     }
     if (!active) {
-      update("Waiting for paired TetherFuseNet Wi-Fi")
+      update("Waiting for the paired phone’s sharing Wi-Fi")
       monitor = scope.launch(context = dispatchers.main) {
         // A replacement service waits for the old service to close its native tunnel.
         owner.withLock { watchWifi() }
@@ -245,7 +245,7 @@ internal class CompanionVpnService : VpnService() {
             update(e.message ?: "Could not start WireGuard. Retrying.")
           }
         } else {
-          update("Waiting for paired TetherFuseNet Wi-Fi")
+          update("Waiting for the paired phone’s sharing Wi-Fi")
         }
       }
       tunnel?.let {

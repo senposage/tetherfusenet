@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -32,6 +34,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -126,9 +129,15 @@ internal fun WireGuardSettings(gateway: WireGuardGateway, modifier: Modifier = M
       Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
+          horizontalArrangement = Arrangement.spacedBy(MaterialTheme.keylines.baseline),
       ) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
+        Icon(
+            painter = painterResource(R.drawable.wgt_launcher_foreground),
+            contentDescription = null,
+            modifier = Modifier.size(36.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(title, modifier = Modifier.weight(1F), style = MaterialTheme.typography.titleMedium)
         Switch(
             checked = enabled,
             enabled = ready && !busy,
@@ -247,7 +256,7 @@ internal fun WireGuardSettings(gateway: WireGuardGateway, modifier: Modifier = M
                 enabled = ready && !busy && isValid,
                 onClick = {
                   pendingExportHost = host.trim()
-                  export.launch("TetherFuseNet.conf")
+                  export.launch("WireGuardTether.conf")
                 },
             ) {
               Text(stringResource(R.string.wireguard_export))

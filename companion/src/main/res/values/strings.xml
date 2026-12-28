@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="app_name">TetherFuseNet Companion</string>
+  <string name="app_name">Wire Guard Tether Companion</string>
   <string name="this_device_name">This device %1$s</string>
   <string name="paired_phone_address">Paired phone IP %1$s</string>
   <string name="paired_phone_name">Paired phone %1$s</string>

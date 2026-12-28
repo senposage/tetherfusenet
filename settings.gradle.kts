@@ -99,7 +99,7 @@ gradle.lifecycle.beforeProject {
   }
 }
 
-rootProject.name = "TetherFuseNet"
+rootProject.name = "WireGuardTether"
 
 include(":app")
 include(":companion")

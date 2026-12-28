@@ -14,14 +14,17 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -39,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -63,7 +67,18 @@ internal class CompanionActivity : ComponentActivity() {
     setContent {
       MaterialTheme(
           colorScheme =
-              darkColorScheme(primary = Color(0xFF54DCC1), background = Color(0xFF101816)),
+              darkColorScheme(
+                  primary = Color(0xFF68E2B5),
+                  onPrimary = Color(0xFF003829),
+                  background = Color(0xFF111C1C),
+                  onBackground = Color(0xFFDCE6E4),
+                  surface = Color(0xFF111C1C),
+                  onSurface = Color(0xFFDCE6E4),
+                  onSurfaceVariant = Color(0xFFBECBC9),
+                  outline = Color(0xFF899895),
+                  tertiaryContainer = Color(0xFF573F0D),
+                  onTertiaryContainer = Color(0xFFFFDB96),
+              ),
       ) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
           Setup()
@@ -164,7 +179,26 @@ internal class CompanionActivity : ComponentActivity() {
                   .padding(28.dp),
           verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
-        Text(getString(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Surface(
+              modifier = Modifier.size(44.dp),
+              color = MaterialTheme.colorScheme.primary,
+              contentColor = MaterialTheme.colorScheme.onPrimary,
+              shape = MaterialTheme.shapes.medium,
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                  painter = painterResource(R.drawable.ic_tether),
+                  contentDescription = null,
+                  modifier = Modifier.size(24.dp),
+              )
+            }
+          }
+          Text(getString(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
+        }
         if (paired == true) {
           deviceName?.let { Text(getString(R.string.this_device_name, it)) }
           pairedPhone.name?.let { Text(getString(R.string.paired_phone_name, it)) }
@@ -233,7 +267,7 @@ internal class CompanionActivity : ComponentActivity() {
           }
         } else if (paired == false) {
           Text(
-              "Join the phone’s TetherFuseNet Wi-Fi with the Wi-Fi proxy set to None. On the phone, open WireGuard tethering and select Pair device.",
+              "Join the phone’s sharing Wi-Fi with the Wi-Fi proxy set to None. On the phone, open WireGuard tethering and select Pair device.",
           )
           OutlinedTextField(
               value = code,
