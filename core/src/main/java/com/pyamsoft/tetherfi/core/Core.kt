@@ -16,7 +16,7 @@
 
 package com.pyamsoft.tetherfi.core
 
-const val GITHUB_URL = "https://github.com/senposage/tetherfusenet"
+const val GITHUB_URL = "https://github.com/senposage/wire-guard-tether"
 private const val DOCUMENTATION_URL = "$GITHUB_URL/blob/wire-guard-tether"
 const val HELP_URL = "$DOCUMENTATION_URL/HELP.md"
 const val PRIVACY_POLICY_URL = "$DOCUMENTATION_URL/PRIVACY_POLICY.md"

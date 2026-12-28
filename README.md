@@ -7,7 +7,7 @@ It is based on **TetherFuseNet by pyamsoft**.
 ## Install
 
 Get the phone APK and the optional companion APK from
-[Wire Guard Tether releases](https://github.com/senposage/tetherfusenet/releases).
+[Wire Guard Tether releases](https://github.com/senposage/wire-guard-tether/releases).
 Install the phone APK on the Android device sharing its connection. Use the companion APK
 or a standard WireGuard client on each device that will connect.
 
@@ -65,7 +65,7 @@ explains how to configure a client. Some apps may ignore the system proxy or nee
 ## Development
 
 Report issues and propose changes in the
-[Wire Guard Tether repository](https://github.com/senposage/tetherfusenet/issues).
+[Wire Guard Tether repository](https://github.com/senposage/wire-guard-tether/issues).
 
 APK builds require Go 1.26.3 or later on `PATH` and Android NDK `28.2.13676358`.
 Build the phone with `:app:assembleFdroidDebug` and the companion with `:companion:assembleDebug`.

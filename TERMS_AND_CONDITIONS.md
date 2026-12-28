@@ -45,7 +45,7 @@ immediately after they are posted on this page.
 
 ## Contact Us
 
-For questions about these terms, [open an issue](https://github.com/senposage/tetherfusenet/issues).
+For questions about these terms, [open an issue](https://github.com/senposage/wire-guard-tether/issues).
 
 ## License
 

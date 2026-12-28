@@ -50,7 +50,7 @@ posted on this page.
 
 ## Contact Us
 
-For questions about the privacy policy, [open an issue](https://github.com/senposage/tetherfusenet/issues).
+For questions about the privacy policy, [open an issue](https://github.com/senposage/wire-guard-tether/issues).
 
 ## License
 

@@ -1,3 +1,3 @@
 <p>Wire Guard Tether shares your Android device’s internet connection over Wi-Fi Direct. Connect through a WireGuard tunnel, an HTTP proxy, or a SOCKS proxy.</p>
 <p>Use the companion app for PIN pairing or export a profile for a standard WireGuard client. Bluetooth automation on Android 16 and later can start sharing when a selected device connects.</p>
-<p>Wire Guard Tether is based on TetherFuseNet by pyamsoft. <a href="https://github.com/senposage/tetherfusenet">Source, downloads, and support</a>.</p>
+<p>Wire Guard Tether is based on TetherFuseNet by pyamsoft. <a href="https://github.com/senposage/wire-guard-tether">Source, downloads, and support</a>.</p>

@@ -25,7 +25,7 @@ Check the phone’s internet connection first. Bring the devices closer together
 If the app offers a Wi-Fi band setting and both devices support 5 GHz, try it at short range.
 Try 2.4 GHz if the devices are farther apart or the connecting device cannot see the network.
 
-For help with a specific device or app, [open an issue](https://github.com/senposage/tetherfusenet/issues).
+For help with a specific device or app, [open an issue](https://github.com/senposage/wire-guard-tether/issues).
 
 ## Attribution
 
