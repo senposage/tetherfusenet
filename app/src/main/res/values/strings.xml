@@ -16,4 +16,5 @@
 <resources>
   <string name="app_name">Wire Guard Tether</string>
   <string name="toggle_hotspot_shortcut">Toggle Wire Guard Tether Hotspot</string>
+  <string name="pydroid_url">https://github.com/senposage/tetherfusenet/blob/wire-guard-tether/HELP.md#attribution</string>
 </resources>

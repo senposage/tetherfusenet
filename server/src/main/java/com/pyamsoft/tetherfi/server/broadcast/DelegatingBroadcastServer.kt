@@ -304,7 +304,7 @@ internal constructor(
     // Regardless of what the system gives back, we "track" this time to avoid request spamming
     // On some phones apparently, the system can just yolo kill the group?
     // but only if you take ~10 seconds to connect to the hotspot? What kind of stupid idea is that.
-    // https://github.com/pyamsoft/tetherfusenet/issues/603
+    // TetherFuseNet issue #603
     val result = resolveCurrentGroupInfo(source)
     lastGroupRefreshTime = now
 

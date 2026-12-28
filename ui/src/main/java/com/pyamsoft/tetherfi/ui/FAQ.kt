@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.dp
 import com.pyamsoft.pydroid.core.LintIgnoreLongMethod
 import com.pyamsoft.pydroid.theme.keylines
 import com.pyamsoft.pydroid.ui.uri.rememberUriHandler
-import com.pyamsoft.tetherfi.core.GITHUB_URL
+import com.pyamsoft.tetherfi.core.HELP_URL
 
 private enum class LinkContentTypes {
   FAQ_LINK,
@@ -107,7 +107,7 @@ fun LazyListScope.renderLinks(
                 addLink(
                     url =
                         LinkAnnotation.Url(
-                            url = "${GITHUB_URL}/wiki",
+                            url = HELP_URL,
                             linkInteractionListener = { handleLinkClicked(it) },
                         ),
                     start = faqIndex,
@@ -118,7 +118,7 @@ fun LazyListScope.renderLinks(
                 addLink(
                     url =
                         LinkAnnotation.Url(
-                            url = "${GITHUB_URL}/wiki/Known-Not-Working",
+                            url = "$HELP_URL#app-compatibility",
                             linkInteractionListener = { handleLinkClicked(it) },
                         ),
                     start = knwIndex,

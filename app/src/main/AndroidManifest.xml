@@ -82,7 +82,7 @@
     <!--
               Must run as a ConnectedDevice ForegroundService
 
-              https://github.com/pyamsoft/tetherfusenet/issues/250
+              TetherFuseNet issue #250
             -->
     <service
       android:name=".foreground.ProxyForegroundService"

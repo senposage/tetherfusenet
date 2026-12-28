@@ -2,7 +2,7 @@
 
 Share an Android phone’s internet connection over Wi-Fi Direct. Wire Guard Tether supports
 WireGuard tunnels for TCP and UDP, HTTP and SOCKS proxy modes, and optional Bluetooth automation.
-It is based on [TetherFuseNet by pyamsoft](https://github.com/pyamsoft/tetherfusenet).
+It is based on **TetherFuseNet by pyamsoft**.
 
 ## Install
 
@@ -59,7 +59,7 @@ is configurable.
 ## Proxy sharing
 
 With WireGuard tethering off, you can use the HTTP and SOCKS proxy modes.
-The [upstream proxy setup guide](https://github.com/pyamsoft/tetherfusenet/wiki/Setup-A-Proxy)
+The [proxy setup guide](HELP.md#proxy-setup)
 explains how to configure a client. Some apps may ignore the system proxy or need UDP.
 
 ## Development

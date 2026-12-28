@@ -42,7 +42,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.pyamsoft.pydroid.theme.keylines
 import com.pyamsoft.pydroid.ui.uri.rememberUriHandler
-import com.pyamsoft.tetherfi.core.GITHUB_URL
+import com.pyamsoft.tetherfi.core.HELP_URL
 import com.pyamsoft.tetherfi.ui.R
 import com.pyamsoft.tetherfi.ui.icons.IconPainters
 
@@ -167,7 +167,7 @@ private fun SlowSpeedsLink(
               addLink(
                   url =
                       LinkAnnotation.Url(
-                          url = "${GITHUB_URL}/wiki/Slow-Hotspot-Performance",
+                          url = "$HELP_URL#slow-connections",
                           linkInteractionListener = { handleLinkClicked(it) },
                       ),
                   start = slowSpeedIndex,

@@ -27,13 +27,12 @@ import com.pyamsoft.pydroid.ui.debug.InAppDebugStatus
 import com.pyamsoft.pydroid.ui.installPYDroid
 import com.pyamsoft.pydroid.util.AppDispatchers
 import com.pyamsoft.pydroid.util.isDebugMode
+import com.pyamsoft.tetherfi.core.GITHUB_URL
 import com.pyamsoft.tetherfi.core.PRIVACY_POLICY_URL
 import com.pyamsoft.tetherfi.core.TERMS_CONDITIONS_URL
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
-
-private const val FORK_URL = "https://github.com/senposage/tetherfusenet"
 
 class TFApp : Application() {
 
@@ -41,8 +40,8 @@ class TFApp : Application() {
   private fun initPYDroid(dispatchers: AppDispatchers): ModuleProvider {
     return installPYDroid(
         PYDroid.Parameters(
-            viewSourceUrl = FORK_URL,
-            bugReportUrl = "${FORK_URL}/issues",
+            viewSourceUrl = GITHUB_URL,
+            bugReportUrl = "${GITHUB_URL}/issues",
             privacyPolicyUrl = PRIVACY_POLICY_URL,
             termsConditionsUrl = TERMS_CONDITIONS_URL,
             version = BuildConfig.VERSION_CODE,

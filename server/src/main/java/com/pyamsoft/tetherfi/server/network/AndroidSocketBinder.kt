@@ -34,8 +34,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 
-// https://github.com/pyamsoft/tetherfusenet/issues/154
-// https://github.com/pyamsoft/tetherfusenet/issues/331
+// TetherFuseNet issue #154
+// TetherFuseNet issue #331
 @Singleton
 internal class AndroidSocketBinder
 @Inject

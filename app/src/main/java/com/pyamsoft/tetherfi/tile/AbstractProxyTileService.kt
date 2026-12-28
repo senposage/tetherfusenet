@@ -285,7 +285,7 @@ internal abstract class AbstractProxyTileService internal constructor() : TileSe
             component,
         )
       } catch (@LintIgnoreTooGenericExceptionCaught e: Throwable) {
-        // https://github.com/pyamsoft/tetherfusenet/issues/229
+        // TetherFuseNet issue #229
         Timber.e(e) { "Error trying to update Tile state. Android OS error?" }
       }
     }

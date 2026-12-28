@@ -17,7 +17,7 @@
 <network-security-config xmlns:tools="http://schemas.android.com/tools">
   <!--
       We currently NEED cleartext traffic support
-      https://github.com/pyamsoft/tetherfusenet/issues/263
+      TetherFuseNet issue #263
 
       Since we are just a proxy that forwards other connections, and those
       connections may rely on checking raw http:// websites like google connectivity

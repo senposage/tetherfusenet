@@ -14,9 +14,18 @@
  * limitations under the License.
  */
 
+import com.android.build.api.instrumentation.AsmClassVisitorFactory
+import com.android.build.api.instrumentation.ClassContext
+import com.android.build.api.instrumentation.ClassData
+import com.android.build.api.instrumentation.InstrumentationParameters
+import com.android.build.api.instrumentation.InstrumentationScope
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.FieldVisitor
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes
 
 plugins {
   // Can't use alias() or we get some weird error about double Android on classpath?
@@ -30,6 +39,63 @@ plugins {
   val isDevelopmentIDE: Boolean = (System.getenv("PYAMSOFT_DEVELOPMENT_IDE").orEmpty() == "1")
   if (isDevelopmentIDE) {
     alias(libs.plugins.hotswan.compiler) apply false
+  }
+}
+
+// PYDroid 30.0.6 hardcodes the upstream blog and Facebook in its settings screen.
+abstract class RemovePublisherLinks : AsmClassVisitorFactory<InstrumentationParameters.None> {
+  override fun isInstrumentable(classData: ClassData): Boolean =
+      classData.className ==
+          "com.pyamsoft.pydroid.ui.internal.settings.section.PublisherLinksSettingsKt" ||
+          classData.className == "com.pyamsoft.pydroid.ui.internal.settings.SettingsViewModeler"
+
+  override fun createClassVisitor(
+      classContext: ClassContext,
+      nextClassVisitor: ClassVisitor,
+  ): ClassVisitor =
+      object : ClassVisitor(Opcodes.ASM9, nextClassVisitor) {
+        override fun visitField(
+            access: Int,
+            name: String,
+            descriptor: String,
+            signature: String?,
+            value: Any?,
+        ): FieldVisitor? =
+            when (name) {
+              "BLOG", "FACEBOOK" -> null
+              else -> super.visitField(access, name, descriptor, signature, value)
+            }
+
+        override fun visitMethod(
+            access: Int,
+            name: String,
+            descriptor: String,
+            signature: String?,
+            exceptions: Array<out String>?,
+        ): MethodVisitor? {
+          val method = super.visitMethod(access, name, descriptor, signature, exceptions)
+          val localCount =
+              when (name) {
+                "renderPublisherLinksSettings" -> 4
+                "handleViewBlog\$ui", "handleViewSocialMedia\$ui" -> 2
+                else -> return method
+              }
+          check(descriptor.endsWith(")V"))
+          method.visitCode()
+          method.visitInsn(Opcodes.RETURN)
+          method.visitMaxs(0, localCount)
+          method.visitEnd()
+          return null
+        }
+      }
+}
+
+androidComponents {
+  onVariants { variant ->
+    variant.instrumentation.transformClassesWith(
+        RemovePublisherLinks::class.java,
+        InstrumentationScope.ALL,
+    ) {}
   }
 }
 
@@ -88,7 +154,7 @@ android {
     create("google") {
       dimension = "store"
 
-      // https://github.com/pyamsoft/tetherfusenet/issues/307
+      // TetherFuseNet issue #307
       dependenciesInfo {
         includeInApk = true
         includeInBundle = true
@@ -98,7 +164,7 @@ android {
     create("fdroid") {
       dimension = "store"
 
-      // https://github.com/pyamsoft/tetherfusenet/issues/307
+      // TetherFuseNet issue #307
       dependenciesInfo {
         includeInApk = false
         includeInBundle = false
