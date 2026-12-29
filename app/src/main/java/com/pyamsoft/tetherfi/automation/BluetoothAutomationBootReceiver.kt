@@ -29,11 +29,10 @@ import com.pyamsoft.tetherfi.core.Timber
 import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.first
 
 internal class BluetoothAutomationBootReceiver : BroadcastReceiver() {
 
-  @Inject internal lateinit var preferences: BluetoothAutomationPreferences
+  @Inject internal lateinit var automation: BluetoothAutomation
   @Inject internal lateinit var appScope: AppCoroutineScope
   @Inject internal lateinit var dispatchers: AppDispatchers
 
@@ -50,15 +49,13 @@ internal class BluetoothAutomationBootReceiver : BroadcastReceiver() {
     val pending = goAsync()
     appScope.launch(context = dispatchers.main) {
       try {
-        if (preferences.config.first().associationIds.isNotEmpty()) {
-          BluetoothPollingService.start(application)
-        }
+        automation.restoreAfterStartup()
       } catch (error: CancellationException) {
         throw error
       } catch (error: IllegalStateException) {
-        Timber.e(error) { "Could not start Bluetooth polling after startup" }
+        Timber.e(error) { "Could not restore Bluetooth monitoring after startup" }
       } catch (error: SecurityException) {
-        Timber.e(error) { "Bluetooth polling permissions are missing after startup" }
+        Timber.e(error) { "Bluetooth monitoring permissions are missing after startup" }
       } catch (error: IOException) {
         Timber.e(error) { "Could not load Bluetooth automation settings after startup" }
       } finally {

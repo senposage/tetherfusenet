@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="wireguard_title">WireGuard 網路分享</string>
+  <string name="wireguard_waiting">等待開始分享。</string>
+  <string name="wireguard_listening">WireGuard 已就緒。</string>
+  <string name="wireguard_client_companion">伴侶應用程式</string>
+  <string name="wireguard_client_standard">WireGuard 用戶端</string>
+  <string name="wireguard_phone_address">手機 IP 位址 %1$s</string>
+  <string name="wireguard_export_address">手機 IP 位址</string>
+  <string name="wireguard_export_port">WireGuard 使用 UDP 連接埠 %1$d。</string>
+  <string name="wireguard_export_invalid_address">請輸入有效的 IPv4 位址。</string>
+  <string name="wireguard_standard_setup">在 WireGuard 用戶端匯入 .conf 設定檔。要連線時，請加入手機分享的 Wi-Fi 網路。</string>
+  <string name="wireguard_pair_setup">開始分享後即可配對。在另一台裝置加入此 Wi-Fi 網路，並在 Wire Guard Tether Companion 中輸入 8 位數 PIN 碼。</string>
+  <string name="wireguard_pair_device">配對裝置</string>
+  <string name="wireguard_regenerate_pin">產生新的 PIN 碼</string>
+  <string name="wireguard_remove_device">移除</string>
+  <string name="wireguard_remove_device_named">移除 %1$s</string>
+  <string name="wireguard_paired_device">裝置編號 %1$d</string>
+  <string name="wireguard_address_pending">裝置連線後會顯示位址</string>
+  <string name="wireguard_pair_code_label">請在五分鐘內將此 PIN 碼輸入 Wire Guard Tether Companion。</string>
+  <string name="wireguard_export">匯出 .conf 設定檔</string>
+  <string name="wireguard_exported">已匯出設定檔。請妥善保管，並在匯入後刪除。</string>
+  <string name="wireguard_error">WireGuard 無法完成此操作。</string>
+</resources>

@@ -54,7 +54,9 @@ client's private key. Update the endpoint in the client if the Wi-Fi Direct addr
 On Android 16 and later, open **Settings** and add one or more devices under **Bluetooth automation**. A connection
 from any selected device can start sharing. When the active Bluetooth device disconnects,
 sharing stops and restarts if another selected device is still connected. The polling interval
-is configurable.
+is configurable. Choose **System events only** under **Bluetooth monitoring** to use Android
+connect and disconnect events without the polling service or its wake lock. Use a polling
+interval if your device misses events.
 
 ## Proxy sharing
 
@@ -63,6 +65,8 @@ The [proxy setup guide](HELP.md#proxy-setup)
 explains how to configure a client. Some apps may ignore the system proxy or need UDP.
 
 ## Development
+
+See the [contribution rules](CONTRIBUTING.md) and [performance profile](docs/performance-profile.md).
 
 Report issues and propose changes in the
 [Wire Guard Tether repository](https://github.com/senposage/wire-guard-tether/issues).

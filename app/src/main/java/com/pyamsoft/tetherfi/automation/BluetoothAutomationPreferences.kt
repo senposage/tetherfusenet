@@ -21,6 +21,7 @@ import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
 import androidx.datastore.migrations.SharedPreferencesMigration
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -33,11 +34,37 @@ import kotlinx.coroutines.flow.map
 internal data class BluetoothAutomationConfig(
     val associationIds: Set<Int> = emptySet(),
     val pollIntervalSeconds: Int = DEFAULT_POLL_SECONDS,
+    val systemEventsOnly: Boolean = false,
 ) {
+  val usesPolling: Boolean
+    get() = !systemEventsOnly
+
+  fun canPoll(hasBluetoothPermission: Boolean): Boolean =
+      usesPolling && associationIds.isNotEmpty() && hasBluetoothPermission
+
+  val monitoringOption: Int
+    get() = if (usesPolling) pollIntervalSeconds else SYSTEM_EVENTS_ONLY
+
   companion object {
+    const val SYSTEM_EVENTS_ONLY = 0
     const val DEFAULT_POLL_SECONDS = 10
     val POLL_INTERVALS = listOf(5, DEFAULT_POLL_SECONDS, 15, 30, 60)
+    val MONITORING_OPTIONS = listOf(SYSTEM_EVENTS_ONLY) + POLL_INTERVALS
   }
+}
+
+internal suspend fun applyBluetoothMonitoringMode(
+    config: BluetoothAutomationConfig,
+    save: suspend () -> Unit,
+    restoreEvents: suspend (Set<Int>) -> Unit,
+    startPolling: () -> Unit,
+    stopPolling: () -> Unit,
+) {
+  val ids = config.associationIds
+  if (ids.isNotEmpty() && !config.usesPolling) restoreEvents(ids)
+  save()
+  if (ids.isEmpty()) return
+  if (config.usesPolling) startPolling() else stopPolling()
 }
 
 internal interface BluetoothAutomationPreferences {
@@ -50,6 +77,7 @@ internal interface BluetoothAutomationPreferences {
 
 private val ASSOCIATION_IDS = stringSetPreferencesKey("key_bt_automation_association_ids_1")
 private val POLL_INTERVAL = intPreferencesKey("key_bt_automation_poll_interval_1")
+private val SYSTEM_EVENTS = booleanPreferencesKey("key_bt_automation_system_events_only_1")
 
 @Singleton
 internal class DataStoreBluetoothAutomationPreferences
@@ -63,6 +91,7 @@ constructor(private val store: DataStore<Preferences>) : BluetoothAutomationPref
                 pollIntervalSeconds =
                     values[POLL_INTERVAL]?.takeIf { it in BluetoothAutomationConfig.POLL_INTERVALS }
                         ?: BluetoothAutomationConfig.DEFAULT_POLL_SECONDS,
+                systemEventsOnly = values[SYSTEM_EVENTS] ?: false,
             )
           }
           .distinctUntilChanged()
@@ -72,8 +101,12 @@ constructor(private val store: DataStore<Preferences>) : BluetoothAutomationPref
   }
 
   override suspend fun setPollIntervalSeconds(seconds: Int) {
-    require(seconds in BluetoothAutomationConfig.POLL_INTERVALS)
-    store.edit { it[POLL_INTERVAL] = seconds }
+    require(seconds in BluetoothAutomationConfig.MONITORING_OPTIONS)
+    store.edit { values ->
+      val systemEventsOnly = seconds == BluetoothAutomationConfig.SYSTEM_EVENTS_ONLY
+      values[SYSTEM_EVENTS] = systemEventsOnly
+      if (!systemEventsOnly) values[POLL_INTERVAL] = seconds
+    }
   }
 }
 

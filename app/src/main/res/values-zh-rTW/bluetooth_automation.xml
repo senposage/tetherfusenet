@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="bluetooth_automation_title">藍牙自動化</string>
+  <string name="bluetooth_automation_description">任一選取的裝置連線時，即可開始分享。使用中的裝置中斷連線後會停止分享；如果另一台選取的裝置已連線，則會重新開始分享。</string>
+  <string name="bluetooth_automation_poll_interval">藍牙監控</string>
+  <string name="bluetooth_automation_system_events">僅使用系統事件</string>
+  <string name="bluetooth_automation_system_events_help">使用 Android 藍牙連線事件，且不進行定期輪詢。如果裝置漏掉連線或中斷事件，請改用輪詢。</string>
+  <string name="bluetooth_automation_poll_every">每 %1$d 秒檢查一次</string>
+  <string name="bluetooth_automation_polling">每 %1$d 秒檢查所選的藍牙裝置</string>
+  <string name="bluetooth_automation_poll_battery">螢幕關閉時輪詢會消耗電力。若要在深度休眠期間持續檢查，請允許 Wire Guard Tether 不受電池用量限制。</string>
+  <string name="bluetooth_automation_battery_settings">開啟電池最佳化設定</string>
+  <string name="bluetooth_automation_choose">選擇藍牙裝置</string>
+  <string name="bluetooth_automation_add">新增裝置</string>
+  <string name="bluetooth_automation_change">變更</string>
+  <string name="bluetooth_automation_remove">移除</string>
+  <string name="bluetooth_automation_no_devices">請先在 Android 設定中配對藍牙裝置。</string>
+  <string name="bluetooth_automation_permission_required">請允許存取鄰近裝置，以選擇已配對的藍牙裝置。</string>
+  <string name="bluetooth_automation_no_more_devices">所有已配對的藍牙裝置皆已選取。若要新增裝置，請先在 Android 設定中配對。</string>
+  <string name="bluetooth_automation_setup_failed">無法設定藍牙自動化。請確認藍牙和定位功能已開啟，再試一次。</string>
+  <string name="bluetooth_automation_disable_failed">無法移除藍牙裝置。請再試一次。</string>
+  <string name="bluetooth_automation_device">選取的藍牙裝置</string>
+  <string name="bluetooth_automation_blocked">藍牙自動化無法開始網路分享。請開啟 Wire Guard Tether 檢查熱點設定。</string>
+  <string name="bluetooth_automation_poll_permission_help">藍牙輪詢需要存取鄰近裝置的權限。Android 連線事件仍可開始或停止網路分享。</string>
+  <string name="bluetooth_automation_allow_polling">允許藍牙輪詢</string>
+</resources>

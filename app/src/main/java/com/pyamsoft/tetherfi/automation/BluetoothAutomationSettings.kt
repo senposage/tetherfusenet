@@ -79,6 +79,12 @@ internal fun BluetoothAutomationSettings(automation: BluetoothAutomation) {
   var replacingId by rememberSaveable { mutableStateOf<Int?>(null) }
   var errorMessage by rememberSaveable { mutableStateOf<Int?>(null) }
   var saving by remember { mutableStateOf(false) }
+  var hasPollingPermission by remember(context) {
+    mutableStateOf(
+        ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) ==
+            PackageManager.PERMISSION_GRANTED,
+    )
+  }
   val config by
       remember(automation) {
             automation.config.catch { error ->
@@ -91,7 +97,7 @@ internal fun BluetoothAutomationSettings(automation: BluetoothAutomation) {
   val selectedIds = config?.associationIds
   var loadedIds by remember(manager) { mutableStateOf<Set<Int>?>(null) }
   val canEdit = selectedIds != null && selectedIds == loadedIds && !choosing && !saving
-  val pollSeconds = config?.pollIntervalSeconds ?: BluetoothAutomationConfig.DEFAULT_POLL_SECONDS
+  val pollSeconds = config?.monitoringOption ?: BluetoothAutomationConfig.DEFAULT_POLL_SECONDS
 
   LaunchedEffect(manager, automation, selectedIds) {
     try {
@@ -203,10 +209,21 @@ internal fun BluetoothAutomationSettings(automation: BluetoothAutomation) {
 
   val bluetoothPermission =
       rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        hasPollingPermission = allowed
         if (allowed) {
           choosePairedDevice()
         } else {
           errorMessage = R.string.bluetooth_automation_permission_required
+        }
+      }
+
+  val pollingPermission =
+      rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        hasPollingPermission = allowed
+        if (allowed && config?.usesPolling == true) {
+          save(R.string.bluetooth_automation_setup_failed) {
+            automation.setPollIntervalSeconds(pollSeconds)
+          }
         }
       }
 
@@ -265,19 +282,22 @@ internal fun BluetoothAutomationSettings(automation: BluetoothAutomation) {
       Text(stringResource(R.string.bluetooth_automation_add))
     }
     if (selected.isNotEmpty()) {
+      val intervals = BluetoothAutomationConfig.MONITORING_OPTIONS
+      val labels =
+          intervals.map {
+            if (it == BluetoothAutomationConfig.SYSTEM_EVENTS_ONLY) {
+              stringResource(R.string.bluetooth_automation_system_events)
+            } else {
+              stringResource(R.string.bluetooth_automation_poll_every, it)
+            }
+          }
+      val selectedIndex = intervals.indexOf(pollSeconds)
       TextButton(
           enabled = canEdit,
           onClick = {
-            val intervals = BluetoothAutomationConfig.POLL_INTERVALS
-            val labels =
-                intervals
-                    .map {
-                      context.getString(R.string.bluetooth_automation_poll_every, it)
-                    }
-                    .toTypedArray()
             AlertDialog.Builder(context)
                 .setTitle(R.string.bluetooth_automation_poll_interval)
-                .setSingleChoiceItems(labels, intervals.indexOf(pollSeconds)) { dialog, index ->
+                .setSingleChoiceItems(labels.toTypedArray(), selectedIndex) { dialog, index ->
                   dialog.dismiss()
                   save(R.string.bluetooth_automation_setup_failed) {
                     automation.setPollIntervalSeconds(intervals[index])
@@ -287,15 +307,28 @@ internal fun BluetoothAutomationSettings(automation: BluetoothAutomation) {
                 .show()
           },
       ) {
-        Text(stringResource(R.string.bluetooth_automation_poll_every, pollSeconds))
+        Text(labels[selectedIndex])
       }
-      Text(stringResource(R.string.bluetooth_automation_poll_battery))
-      TextButton(
-          onClick = {
-            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-          },
-      ) {
-        Text(stringResource(R.string.bluetooth_automation_battery_settings))
+      if (pollSeconds == BluetoothAutomationConfig.SYSTEM_EVENTS_ONLY) {
+        Text(stringResource(R.string.bluetooth_automation_system_events_help))
+      } else {
+        if (!hasPollingPermission) {
+          Text(stringResource(R.string.bluetooth_automation_poll_permission_help))
+          TextButton(
+              enabled = canEdit,
+              onClick = { pollingPermission.launch(Manifest.permission.BLUETOOTH_CONNECT) },
+          ) {
+            Text(stringResource(R.string.bluetooth_automation_allow_polling))
+          }
+        }
+        Text(stringResource(R.string.bluetooth_automation_poll_battery))
+        TextButton(
+            onClick = {
+              context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            },
+        ) {
+          Text(stringResource(R.string.bluetooth_automation_battery_settings))
+        }
       }
     }
     errorMessage?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }

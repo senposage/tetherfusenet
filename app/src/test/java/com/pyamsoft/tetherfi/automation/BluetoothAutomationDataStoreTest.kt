@@ -19,9 +19,11 @@ package com.pyamsoft.tetherfi.automation
 import android.content.Context
 import android.os.Build
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.pyamsoft.tetherfi.R
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -41,6 +43,11 @@ class BluetoothAutomationDataStoreTest {
 
   private val context = RuntimeEnvironment.getApplication()
   private val legacy = context.getSharedPreferences("bluetooth_automation", Context.MODE_PRIVATE)
+
+  @Test
+  fun bluetoothAutomationServicesAreDisabledBelowAndroid16() {
+    assertFalse(context.resources.getBoolean(R.bool.bluetooth_automation_supported))
+  }
 
   @Test
   fun migratesASelectedDeviceAndItsPollingInterval() = runTest {
@@ -66,6 +73,38 @@ class BluetoothAutomationDataStoreTest {
     preferences.setPollIntervalSeconds(5)
     preferences.setAssociationIds(setOf(7))
     assertEquals(BluetoothAutomationConfig(setOf(7), 5), preferences.config.first())
+  }
+
+  @Test
+  fun eventsOnlyPreservesTheLastPollingIntervalAndSelectedDevices() = runTest {
+    val preferences = preferences()
+    preferences.setAssociationIds(setOf(3, 7))
+    preferences.setPollIntervalSeconds(15)
+    preferences.setPollIntervalSeconds(BluetoothAutomationConfig.SYSTEM_EVENTS_ONLY)
+
+    val eventsOnly = preferences.config.first()
+    assertEquals(BluetoothAutomationConfig(setOf(3, 7), 15, systemEventsOnly = true), eventsOnly)
+    assertEquals(BluetoothAutomationConfig.SYSTEM_EVENTS_ONLY, eventsOnly.monitoringOption)
+    assertFalse(eventsOnly.usesPolling)
+
+    preferences.setPollIntervalSeconds(15)
+    val polling = preferences.config.first()
+    assertEquals(BluetoothAutomationConfig(setOf(3, 7), 15), polling)
+    assertEquals(15, polling.monitoringOption)
+  }
+
+  @Test
+  fun anInvalidLegacyZeroIntervalDoesNotSelectEventsOnly() = runTest {
+    legacy.edit().putInt("association_id", 42).putInt("poll_interval_seconds", 0).commit()
+
+    assertEquals(BluetoothAutomationConfig(setOf(42)), preferences().config.first())
+  }
+
+  @Test
+  fun rejectsAnUnsupportedMonitoringOptionWithoutSavingIt() = runTest {
+    val preferences = preferences()
+    assertFailsWith<IllegalArgumentException> { preferences.setPollIntervalSeconds(3) }
+    assertEquals(BluetoothAutomationConfig(), preferences.config.first())
   }
 
   private fun TestScope.preferences(): BluetoothAutomationPreferences =

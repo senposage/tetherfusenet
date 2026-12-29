@@ -80,13 +80,28 @@ internal class BluetoothPollingService : Service() {
     try {
       val manager = getSystemService(CompanionDeviceManager::class.java)
       val config = automation.config.first()
-      if (manager != null && config.associationIds.isNotEmpty()) monitor(manager, config)
+      if (!config.usesPolling) {
+        stopSelf(startId)
+        return
+      }
+      if (config.associationIds.isEmpty()) {
+        controller.onMonitoringUnavailable()
+      } else if (manager != null) {
+        automation.restoreObservations(manager, config.associationIds)
+        val hasBluetoothPermission =
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) ==
+                PackageManager.PERMISSION_GRANTED
+        if (config.canPoll(hasBluetoothPermission)) {
+          monitor(manager, config)
+        } else {
+          Timber.w { "Bluetooth polling is unavailable without Nearby devices permission" }
+        }
+      }
     } catch (error: SecurityException) {
       Timber.e(error) { "Bluetooth polling permission was revoked" }
     } catch (error: IOException) {
       Timber.e(error) { "Could not read Bluetooth polling settings" }
     }
-    controller.onMonitoringUnavailable()
     stopSelf(startId)
   }
 
@@ -95,7 +110,6 @@ internal class BluetoothPollingService : Service() {
       config: BluetoothAutomationConfig,
   ) {
     showMonitoringNotification(config.pollIntervalSeconds)
-    automation.restoreObservations(manager, config.associationIds)
 
     // A foreground service alone does not keep its timer running when the CPU sleeps.
     if (wakeLock?.isHeld != true) {
@@ -116,12 +130,13 @@ internal class BluetoothPollingService : Service() {
       }
 
       val ids = automation.config.first().associationIds
+      val associations = automation.selected(manager, ids)
       val devices =
-          automation.selected(manager, ids).mapNotNull { association ->
+          associations.mapNotNull { association ->
             association.deviceMacAddress?.let { association.id to it }
           }.toMap()
+      (ids - associations.map { it.id }.toSet()).forEach { controller.onRemoved(it) }
       if (devices.isEmpty()) return
-      (ids - devices.keys).forEach { controller.onRemoved(it) }
 
       val revisions = controller.snapshotRevisions(devices.keys)
       val snapshot = reader.readConnections(devices.values)

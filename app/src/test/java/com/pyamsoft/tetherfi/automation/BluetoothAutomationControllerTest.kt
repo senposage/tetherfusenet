@@ -63,6 +63,50 @@ import org.robolectric.annotation.Config
 class BluetoothAutomationControllerTest {
 
   @Test
+  fun startupRestoresPollingForTheExistingSelection() = runController { controller, context, preferences ->
+    val automation = BluetoothAutomation(context, preferences, controller, AppDispatchers.create())
+    automation.restoreAfterStartup()
+
+    assertEquals(listOf("start"), context.actions)
+    assertEquals(10, preferences.config.value.pollIntervalSeconds)
+  }
+
+  @Test
+  fun updatingThePollingIntervalStartsTheMonitorAfterSaving() =
+      runController { controller, context, preferences ->
+        val automation = BluetoothAutomation(context, preferences, controller, AppDispatchers.create())
+        automation.setPollIntervalSeconds(30)
+
+        assertEquals(listOf("start"), context.actions)
+        assertEquals(30, preferences.config.value.pollIntervalSeconds)
+      }
+
+  @Test
+  fun noSelectionCanSaveEventsOnlyWithoutStartingAService() =
+      runController { controller, context, preferences ->
+        preferences.setAssociationIds(emptySet())
+        val automation = BluetoothAutomation(context, preferences, controller, AppDispatchers.create())
+        automation.setPollIntervalSeconds(BluetoothAutomationConfig.SYSTEM_EVENTS_ONLY)
+        automation.restoreAfterStartup()
+
+        assertEquals(emptyList(), context.actions)
+        assertEquals(BluetoothAutomationConfig.SYSTEM_EVENTS_ONLY, preferences.config.value.monitoringOption)
+      }
+
+  @Test
+  fun systemEventsStartAndStopSharingWithoutPolling() = runController { controller, context, _ ->
+    controller.reportConnection(1, true)
+    runCurrent()
+    assertEquals(listOf("start"), context.actions)
+
+    controller.reportConnection(1, false)
+    runCurrent()
+    advanceTimeBy(2_000)
+    runCurrent()
+    assertEquals(listOf("start", "stop"), context.actions)
+  }
+
+  @Test
   fun aLiveDisconnectWinsOverAnOlderPoll() = runController { controller, context, _ ->
     val revisions = controller.snapshotRevisions(setOf(1))
     controller.updateConnection(1, false)
@@ -218,7 +262,9 @@ class BluetoothAutomationControllerTest {
     }
 
     override suspend fun setPollIntervalSeconds(seconds: Int) {
-      config.value = config.value.copy(pollIntervalSeconds = seconds)
+      val eventsOnly = seconds == BluetoothAutomationConfig.SYSTEM_EVENTS_ONLY
+      val interval = if (eventsOnly) config.value.pollIntervalSeconds else seconds
+      config.value = config.value.copy(pollIntervalSeconds = interval, systemEventsOnly = eventsOnly)
     }
   }
 

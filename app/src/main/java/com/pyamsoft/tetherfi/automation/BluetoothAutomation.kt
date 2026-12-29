@@ -50,21 +50,48 @@ constructor(
 
   @RequiresApi(Build.VERSION_CODES.BAKLAVA)
   suspend fun setPollIntervalSeconds(seconds: Int) = edit {
-    preferences.setPollIntervalSeconds(seconds)
-    if (config.first().associationIds.isNotEmpty()) BluetoothPollingService.start(context)
+    val systemEventsOnly = seconds == BluetoothAutomationConfig.SYSTEM_EVENTS_ONLY
+    applyMonitoring(config.first().copy(systemEventsOnly = systemEventsOnly)) {
+      preferences.setPollIntervalSeconds(seconds)
+    }
+  }
+
+  @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+  suspend fun restoreAfterStartup() = edit {
+    applyMonitoring(config.first(), save = {})
+  }
+
+  @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+  private suspend fun applyMonitoring(
+      config: BluetoothAutomationConfig,
+      save: suspend () -> Unit,
+  ) {
+    applyBluetoothMonitoringMode(
+        config = config,
+        save = save,
+        restoreEvents = { ids ->
+          val manager = checkNotNull(context.getSystemService(CompanionDeviceManager::class.java))
+          for (association in selected(manager, ids)) {
+            manager.startObservingDevicePresence(observation(association.id))
+          }
+        },
+        startPolling = { BluetoothPollingService.start(context) },
+        stopPolling = { BluetoothPollingService.stop(context) },
+    )
   }
 
   @RequiresApi(Build.VERSION_CODES.BAKLAVA)
   suspend fun add(manager: CompanionDeviceManager, association: AssociationInfo, replaceId: Int?) =
       edit {
         val id = association.id
-        val oldIds = config.first().associationIds
+        val previous = config.first()
+        val oldIds = previous.associationIds
         val newIds = if (replaceId == null) oldIds + id else oldIds - replaceId + id
         try {
           // The companion service can report an existing connection as soon as observation starts.
           preferences.setAssociationIds(newIds)
           manager.startObservingDevicePresence(observation(id))
-          BluetoothPollingService.start(context)
+          if (previous.usesPolling) BluetoothPollingService.start(context)
         } catch (error: Exception) {
           runCatching { preferences.setAssociationIds(oldIds) }.onFailure(error::addSuppressed)
           if (id !in oldIds) {
