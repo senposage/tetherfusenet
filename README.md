@@ -5,14 +5,14 @@ Share an Android phone’s internet connection over Wi-Fi Direct. Wire Guard Tet
 WireGuard tunnels for TCP and UDP, HTTP and SOCKS proxy modes, and optional Bluetooth automation.
 It is based on **TetherFuseNet by pyamsoft**.
 
-## Install
+## Download Wire Guard Tether 1.0.0
 
-Get the phone APK and the optional companion APK from
-[Wire Guard Tether releases](https://github.com/senposage/wire-guard-tether/releases).
-Install the phone APK on the Android device sharing its connection. Use the companion APK
-or a standard WireGuard client on each device that will connect.
+- [Phone APK](https://github.com/senposage/wire-guard-tether/releases/download/v1.0.0/wire-guard-tether-phone.apk) for the Android device sharing its connection.
+- [Companion APK](https://github.com/senposage/wire-guard-tether/releases/download/v1.0.0/wire-guard-tether-companion.apk) for Android devices that will connect. A standard WireGuard client also works with an exported profile.
+- [Release notes and checksums](https://github.com/senposage/wire-guard-tether/releases/tag/v1.0.0)
 
-Follow the [quick start](docs/quick-start.md) to pair a companion or import a WireGuard profile.
+The v1 apps install alongside the previews. Pair again once or export a fresh WireGuard
+profile. Follow the [quick start](docs/quick-start.md) to connect.
 
 ## WireGuard tethering
 
