@@ -2,7 +2,6 @@ package io.github.senposage.wireguardtether.companion
 
 import android.content.Context
 import android.net.ConnectivityManager
-import android.net.IpPrefix
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -37,9 +36,10 @@ internal class WifiHosts @Inject constructor(context: Context) {
       val address: Inet4Address,
       val companionSlot: Int,
       val phoneName: String? = null,
+      val pairingPort: Int = PairingProtocol.PAIRING_PORT,
   )
 
-  data class Host(val network: Network, val address: Inet4Address) {
+  data class Host(val network: Network, val address: Inet4Address, val pairingPort: Int) {
     val endpoint: String
       get() = "${address.hostAddress}:${WireGuardNative.TUNNEL_PORT}"
 
@@ -98,6 +98,7 @@ internal class WifiHosts @Inject constructor(context: Context) {
               address,
               checkNotNull(response.companionSlot),
               response.details?.name,
+              pairingPort,
           )
         }
 
@@ -106,11 +107,11 @@ internal class WifiHosts @Inject constructor(context: Context) {
       Socket(Proxy.NO_PROXY).use { raw ->
         network.bindSocket(raw)
         raw.connect(
-            InetSocketAddress(address, PairingProtocol.PAIRING_PORT),
+            InetSocketAddress(address, pairingPort),
             PairingProtocol.TIMEOUT_MS,
         )
         raw.soTimeout = PairingProtocol.TIMEOUT_MS
-        (ssl.socketFactory.createSocket(raw, ip, PairingProtocol.PAIRING_PORT, true) as SSLSocket)
+        (ssl.socketFactory.createSocket(raw, ip, pairingPort, true) as SSLSocket)
             .use { socket ->
               socket.enabledProtocols =
                   socket.supportedProtocols
@@ -124,7 +125,10 @@ internal class WifiHosts @Inject constructor(context: Context) {
   }
 
   @Suppress("DEPRECATION")
-  fun snapshot(fallback: Inet4Address? = null): List<Host> {
+  fun snapshot(
+      fallback: Inet4Address? = null,
+      pairingPort: Int = PairingProtocol.PAIRING_PORT,
+  ): List<Host> {
     val wifiNetworks =
         connectivity.allNetworks.filter { network ->
           val capabilities = connectivity.getNetworkCapabilities(network)
@@ -152,8 +156,7 @@ internal class WifiHosts @Inject constructor(context: Context) {
         if (
             fallback != null &&
                 properties.linkAddresses.any {
-                  it.address is Inet4Address &&
-                      IpPrefix(it.address, it.prefixLength).contains(fallback)
+                  isOnSubnet(it.address, it.prefixLength, fallback)
                 }
         )
             add(fallback)
@@ -161,7 +164,7 @@ internal class WifiHosts @Inject constructor(context: Context) {
       addresses
           .filterIsInstance<Inet4Address>()
           .filterNot { it.isAnyLocalAddress }
-          .map { Host(network, it) }
+          .map { Host(network, it, pairingPort) }
     }
   }
 
@@ -171,12 +174,13 @@ internal class WifiHosts @Inject constructor(context: Context) {
             .trim()
             .takeIf { it.isNotEmpty() }
             ?.let {
-              parseAddress(it)
+              parsePairingAddress(it)
                   ?: throw IOException(
-                      "Enter the IPv4 address shown in the phone’s WireGuard settings",
+                      "Enter the phone’s IPv4 address, optionally followed by a port from 1 to 65535.",
                   )
             }
-    val hosts = snapshot(manual).filter { manual == null || it.address == manual }
+    val hosts = snapshot(manual?.address, manual?.port ?: PairingProtocol.PAIRING_PORT)
+        .filter { manual == null || it.address == manual.address }
     if (hosts.isEmpty())
         throw IOException("Join the phone’s sharing Wi-Fi and check the phone’s IP address")
     val ssl = PairingProtocol.enrollmentTls()
@@ -195,16 +199,40 @@ internal class WifiHosts @Inject constructor(context: Context) {
   }
 
   companion object {
+    data class PairingAddress(val address: Inet4Address, val port: Int)
+
+    fun parsePairingAddress(text: String): PairingAddress? {
+      val addressAndPort = text.split(':', limit = 2)
+      val address = parseAddress(addressAndPort[0]) ?: return null
+      val portText = addressAndPort.getOrNull(1)
+      if (portText == null) return PairingAddress(address, PairingProtocol.PAIRING_PORT)
+      if (portText.length !in 1..5 || portText.any { it !in '0'..'9' }) return null
+      val port = portText.toInt()
+      return if (port in 1..65535) PairingAddress(address, port) else null
+    }
+
     fun parseAddress(text: String): Inet4Address? {
       val octets = text.split('.')
       if (octets.size != 4) return null
       val bytes = ByteArray(4)
       for ((index, octet) in octets.withIndex()) {
+        if (octet.length !in 1..3 || octet.any { it !in '0'..'9' }) return null
         val value = octet.toIntOrNull() ?: return null
         if (value !in 0..255) return null
         bytes[index] = value.toByte()
       }
       return InetAddress.getByAddress(bytes) as Inet4Address
+    }
+
+    fun isOnSubnet(local: InetAddress, prefixLength: Int, peer: Inet4Address): Boolean {
+      if (local !is Inet4Address || prefixLength !in 0..32) return false
+      val localBytes = local.address
+      val peerBytes = peer.address
+      return localBytes.indices.all { index ->
+        val bits = (prefixLength - index * 8).coerceIn(0, 8)
+        val mask = (0xff shl (8 - bits)) and 0xff
+        ((localBytes[index].toInt() xor peerBytes[index].toInt()) and mask) == 0
+      }
     }
 
     val request: NetworkRequest =

@@ -4,6 +4,7 @@
   <string name="this_device_name">This device %1$s</string>
   <string name="paired_phone_address">Paired phone IP %1$s</string>
   <string name="paired_phone_name">Paired phone %1$s</string>
+  <string name="pairing_address_optional">Phone IP or IP:port (optional)</string>
   <string name="always_on_enabled">Android Always-on VPN is enabled.</string>
   <string name="always_on_off">Always-on VPN is off</string>
   <string name="always_on_check">Check Always-on VPN in Android settings</string>

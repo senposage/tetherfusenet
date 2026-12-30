@@ -19,6 +19,8 @@ import android.os.SystemClock
 import io.github.senposage.wireguardtether.wireguard.CompanionAddress
 import io.github.senposage.wireguardtether.wireguard.LocalDeviceName
 import io.github.senposage.wireguardtether.wireguard.PairingProtocol
+import io.github.senposage.wireguardtether.wireguard.ReleaseDiagnostics
+import java.util.concurrent.atomic.AtomicLong
 import io.github.senposage.wireguardtether.wireguard.WireGuardNative
 import java.io.EOFException
 import java.io.IOException
@@ -79,12 +81,12 @@ internal class CompanionVpnService : VpnService() {
       startForeground(NOTIFICATION, notification)
     }
     if (prepare(this) != null) {
-      update("Approve the VPN in Companion")
+      update(ReleaseDiagnostics.Tunnel.VPN_APPROVAL_REQUIRED, "Approve the VPN in Companion")
       stopSelf(startId)
       return START_NOT_STICKY
     }
     if (!active) {
-      update("Waiting for the paired phone’s sharing Wi-Fi")
+      update(ReleaseDiagnostics.Tunnel.WAITING_FOR_WIFI, "Waiting for the paired phone’s sharing Wi-Fi")
       monitor = scope.launch(context = dispatchers.main) {
         // A replacement service waits for the old service to close its native tunnel.
         owner.withLock { watchWifi() }
@@ -112,9 +114,9 @@ internal class CompanionVpnService : VpnService() {
         .build()
   }
 
-  private fun update(text: String) {
+  private fun update(tunnel: ReleaseDiagnostics.Tunnel, text: String) {
     val current =
-        VpnStatus(text, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) isAlwaysOn else null)
+        VpnStatus(text, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) isAlwaysOn else null, tunnel)
     if (mutableStatus.value != current) {
       mutableStatus.value = current
       notifications.notify(NOTIFICATION, notification(text))
@@ -160,12 +162,12 @@ internal class CompanionVpnService : VpnService() {
         try {
           store.load()
         } catch (_: IOException) {
-          update("Could not load the paired phone")
+          update(ReleaseDiagnostics.Tunnel.RETRYING, "Could not load the paired phone")
           stopSelf()
           return
         }
     if (profile == null) {
-      update("Pair a phone to connect")
+      update(ReleaseDiagnostics.Tunnel.PAIRING_REQUIRED, "Pair a phone to connect")
       stopSelf()
       return
     }
@@ -191,7 +193,7 @@ internal class CompanionVpnService : VpnService() {
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      update(e.message ?: "Could not monitor Wi-Fi")
+      update(ReleaseDiagnostics.Tunnel.RETRYING, e.message ?: "Could not monitor Wi-Fi")
       stopSelf()
     } finally {
       unregisterReceiver(screen)
@@ -210,7 +212,7 @@ internal class CompanionVpnService : VpnService() {
     var lastAddress = profile.lastAddress
     while (currentCoroutineContext().isActive) {
       val candidates = withContext(dispatchers.io) {
-        wifi.snapshot(lastAddress?.let { WifiHosts.parseAddress(it) })
+        wifi.snapshot(lastAddress?.let { WifiHosts.parseAddress(it) }, profile.pairingPort)
       }
       val now = SystemClock.elapsedRealtime()
       val woke = resumed
@@ -218,6 +220,7 @@ internal class CompanionVpnService : VpnService() {
       val active = tunnel
       val handshake =
           if (active == null) 0L else withContext(dispatchers.io) { WireGuardNative.clientHandshakeTime() }
+      if (handshake > 0L) lastHandshakeSeconds.set(handshake)
       if (
           active != null &&
               (active.host !in candidates ||
@@ -242,17 +245,18 @@ internal class CompanionVpnService : VpnService() {
           } catch (e: CancellationException) {
             throw e
           } catch (e: Exception) {
-            update(e.message ?: "Could not start WireGuard. Retrying.")
+            update(ReleaseDiagnostics.Tunnel.RETRYING, e.message ?: "Could not start WireGuard. Retrying.")
           }
         } else {
-          update("Waiting for the paired phone’s sharing Wi-Fi")
+          update(ReleaseDiagnostics.Tunnel.WAITING_FOR_WIFI, "Waiting for the paired phone’s sharing Wi-Fi")
         }
       }
       tunnel?.let {
-        update(
-            if (it.recovery.connected) "WireGuard connected"
-            else "Waiting for the WireGuard handshake",
-        )
+        if (it.recovery.connected) {
+          update(ReleaseDiagnostics.Tunnel.CONNECTED, "WireGuard connected")
+        } else {
+          update(ReleaseDiagnostics.Tunnel.WAITING_FOR_HANDSHAKE, "Waiting for the WireGuard handshake")
+        }
         if (
             it.recovery.connected &&
                 !it.exchangedDetails &&
@@ -341,17 +345,32 @@ internal class CompanionVpnService : VpnService() {
 
   override fun onRevoke() {
     scope.launch(context = dispatchers.main) {
-      update("VPN permission was revoked")
+      update(ReleaseDiagnostics.Tunnel.ACCESS_REVOKED, "VPN permission was revoked")
       stopSelf()
     }
   }
 
   override fun onDestroy() {
     scope.cancel()
+    val lastStatus = mutableStatus.value
+    if (
+        lastStatus.tunnel == ReleaseDiagnostics.Tunnel.CONNECTED ||
+            lastStatus.tunnel == ReleaseDiagnostics.Tunnel.WAITING_FOR_HANDSHAKE ||
+            lastStatus.tunnel == ReleaseDiagnostics.Tunnel.WAITING_FOR_WIFI
+    ) {
+      mutableStatus.value = VpnStatus("VPN is stopped", lastStatus.alwaysOn)
+    }
     super.onDestroy()
   }
 
-  internal data class VpnStatus(val message: String, val alwaysOn: Boolean?)
+  internal data class VpnStatus(
+      val message: String,
+      val alwaysOn: Boolean?,
+      val tunnel: ReleaseDiagnostics.Tunnel = ReleaseDiagnostics.Tunnel.STOPPED,
+  ) {
+    fun diagnostics(version: String, sdk: Int, paired: Boolean?, lastHandshake: Long) =
+        ReleaseDiagnostics.Companion(version, sdk, paired, alwaysOn, tunnel, lastHandshake)
+  }
 
   companion object {
     private const val CHANNEL = "wireguard"
@@ -359,6 +378,10 @@ internal class CompanionVpnService : VpnService() {
     private val owner = Mutex()
     private val mutableStatus = MutableStateFlow(VpnStatus("VPN is stopped", null))
     val status = mutableStatus.asStateFlow()
+    private val lastHandshakeSeconds = AtomicLong()
+
+    fun diagnostics(version: String, sdk: Int, paired: Boolean?) =
+        status.value.diagnostics(version, sdk, paired, lastHandshakeSeconds.get())
 
     fun start(context: Context) {
       context.startForegroundService(Intent(context, CompanionVpnService::class.java))

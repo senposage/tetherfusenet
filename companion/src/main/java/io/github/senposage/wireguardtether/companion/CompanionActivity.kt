@@ -50,6 +50,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import io.github.senposage.wireguardtether.wireguard.LocalDeviceName
 import io.github.senposage.wireguardtether.wireguard.PairingProtocol
+import io.github.senposage.wireguardtether.wireguard.showReleaseDiagnostics
+import io.github.senposage.wireguardtether.wireguard.R as WireGuardResources
 import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -284,16 +286,24 @@ internal class CompanionActivity : ComponentActivity() {
           )
           OutlinedTextField(
               value = address,
-              onValueChange = { address = it.take(15) },
+              onValueChange = { address = it },
               modifier = Modifier.fillMaxWidth(),
               singleLine = true,
               enabled = !busy,
-              label = { Text("Phone IP address (optional)") },
+              label = { Text(getString(R.string.pairing_address_optional)) },
               keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
           )
           Button(enabled = !busy && PairingProtocol.isPin(code), onClick = activate) {
             Text(if (busy) "Pairing…" else "Pair and connect")
           }
+        }
+        OutlinedButton(
+            onClick = {
+              val report = CompanionVpnService.diagnostics(BuildConfig.VERSION_NAME, Build.VERSION.SDK_INT, paired)
+              showReleaseDiagnostics(this@CompanionActivity, report.render())
+            },
+        ) {
+          Text(getString(WireGuardResources.string.release_diagnostics))
         }
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
       }

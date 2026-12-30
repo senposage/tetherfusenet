@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import io.github.senposage.wireguardtether.wireguard.CompanionAddress
+import io.github.senposage.wireguardtether.wireguard.PairingProtocol
 import io.github.senposage.wireguardtether.wireguard.WireGuardNative
 import java.io.File
 import java.io.IOException
@@ -29,6 +30,7 @@ internal interface PairingStore {
       val serverKey: String,
       val lastAddress: String?,
       val companionSlot: Int,
+      val pairingPort: Int,
   )
 
   data class PhoneDetails(val address: String? = null, val name: String? = null)
@@ -51,6 +53,7 @@ private val SERVER = stringPreferencesKey("server_key")
 private val ADDRESS = stringPreferencesKey("last_address")
 private val PHONE_NAME = stringPreferencesKey("phone_name")
 private val SLOT = intPreferencesKey("companion_slot")
+private val PAIRING_PORT = intPreferencesKey("pairing_port")
 private val MIGRATED = booleanPreferencesKey("pairing_migrated")
 
 @Singleton
@@ -76,6 +79,7 @@ constructor(private val store: DataStore<Preferences>) : PairingStore {
         serverKey,
         values[ADDRESS],
         values[SLOT] ?: CompanionAddress.FIRST_SLOT,
+        values[PAIRING_PORT] ?: PairingProtocol.PAIRING_PORT,
     )
   }
 
@@ -98,6 +102,7 @@ constructor(private val store: DataStore<Preferences>) : PairingStore {
       values[SERVER] = enrollment.serverKey
       enrollment.address.hostAddress?.let { values[ADDRESS] = it }
       values[SLOT] = enrollment.companionSlot
+      values[PAIRING_PORT] = enrollment.pairingPort
       val name = enrollment.phoneName
       if (name == null) values.remove(PHONE_NAME) else values[PHONE_NAME] = name
     }

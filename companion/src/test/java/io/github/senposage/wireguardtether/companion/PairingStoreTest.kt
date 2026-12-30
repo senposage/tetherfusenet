@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import io.github.senposage.wireguardtether.wireguard.CompanionAddress
+import io.github.senposage.wireguardtether.wireguard.PairingProtocol
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.util.Base64
@@ -53,7 +54,7 @@ class PairingStoreTest {
     val address = InetAddress.getByAddress(byteArrayOf(10, 0, 0, 1)) as Inet4Address
     val pin = ByteArray(16) { 5 }
     val server = encodedKey(6)
-    store.savePairing(WifiHosts.Enrollment(pin, server, address, 260, "Test phone"))
+    store.savePairing(WifiHosts.Enrollment(pin, server, address, 260, "Test phone", 65535))
 
     val reloaded = checkNotNull(store.load())
     assertEquals(260, reloaded.companionSlot)
@@ -61,6 +62,7 @@ class PairingStoreTest {
     assertEquals("fd84:36ea:6f51::104", CompanionAddress.ipv6(reloaded.companionSlot))
     assertArrayEquals(pin, reloaded.certificatePin)
     assertEquals(server, reloaded.serverKey)
+    assertEquals(65535, reloaded.pairingPort)
     assertEquals("Test phone", store.phoneDetails.first().name)
   }
 
@@ -106,6 +108,7 @@ class PairingStoreTest {
   private suspend fun checkOriginalPairing(store: PairingStore) {
     val profile = checkNotNull(store.load())
     assertEquals(CompanionAddress.FIRST_SLOT, profile.companionSlot)
+    assertEquals(PairingProtocol.PAIRING_PORT, profile.pairingPort)
     assertEquals(encodedKey(1), profile.keys.privateKey)
     assertEquals(encodedKey(2), profile.keys.publicKey)
     assertEquals(encodedKey(3), profile.serverKey)
