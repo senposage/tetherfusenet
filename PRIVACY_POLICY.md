@@ -1,3 +1,4 @@
+<!-- Modified for Wire Guard Tether. -->
 # Privacy Policy
 
 Wire Guard Tether is an open-source fork of TetherFuseNet by pyamsoft. The app is provided

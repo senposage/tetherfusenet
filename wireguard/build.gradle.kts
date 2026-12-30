@@ -4,7 +4,7 @@ import javax.inject.Inject
 plugins { alias(libs.plugins.android) }
 
 android {
-  namespace = "com.pyamsoft.tetherfi.wireguard"
+  namespace = "io.github.senposage.wireguardtether.wireguard"
   compileSdk = libs.versions.compileSdk.get().toInt()
   compileSdkMinor = libs.versions.compileSdkMinor.get().toInt()
   ndkVersion = "28.2.13676358"
@@ -43,7 +43,7 @@ abstract class BuildWireGuard @Inject constructor(private val exec: ExecOperatio
     for ((abi, toolchain) in abiTargets) {
       val (arch, triple) = toolchain
       val target = "--target=$triple${minSdk.get()}"
-      val library = output.resolve("$abi/libtetherfuse_wireguard.so")
+      val library = output.resolve("$abi/libwireguardtether_native.so")
       library.parentFile.mkdirs()
       exec.exec {
         workingDir(sources.get().asFile)
@@ -55,7 +55,22 @@ abstract class BuildWireGuard @Inject constructor(private val exec: ExecOperatio
         environment("CGO_LDFLAGS", "$target -Wl,-z,max-page-size=16384")
         commandLine("go", "build", "-mod=readonly", "-trimpath", "-buildmode=c-shared", "-o", library.absolutePath, ".")
       }
-      library.resolveSibling("libtetherfuse_wireguard.h").delete()
+      library.resolveSibling("libwireguardtether_native.h").delete()
+    }
+  }
+}
+
+abstract class PackageReleaseNotices : DefaultTask() {
+  @get:InputFiles @get:PathSensitive(PathSensitivity.NONE)
+  abstract val notices: ConfigurableFileCollection
+
+  @get:OutputDirectory abstract val assets: DirectoryProperty
+
+  @TaskAction
+  fun packageNotices() {
+    val directory = assets.dir("oss").get().asFile
+    for (notice in notices.files) {
+      notice.copyTo(directory.resolve(notice.name), overwrite = true)
     }
   }
 }
@@ -68,8 +83,15 @@ val buildWireGuard = tasks.register<BuildWireGuard>("buildWireGuard") {
   libraries.set(layout.buildDirectory.dir("generated/wireguard/jniLibs"))
 }
 
+val rootDirectory = isolated.rootProject.projectDirectory
+val packageReleaseNotices = tasks.register<PackageReleaseNotices>("packageReleaseNotices") {
+  notices.from(rootDirectory.file("LICENSE"), rootDirectory.file("NOTICE"))
+  assets.set(layout.buildDirectory.dir("generated/release-notices"))
+}
+
 androidComponents.onVariants { variant ->
   variant.sources.jniLibs?.addGeneratedSourceDirectory(buildWireGuard, BuildWireGuard::libraries)
+  variant.sources.assets?.addGeneratedSourceDirectory(packageReleaseNotices, PackageReleaseNotices::assets)
 }
 
 dependencies {

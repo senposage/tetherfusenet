@@ -59,8 +59,8 @@ func writeString(env *C.JNIEnv, value string) C.jstring {
 	return C.new_utf(env, chars)
 }
 
-//export Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_generateKeyPair
-func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_generateKeyPair(env *C.JNIEnv, _ C.jobject) C.jstring {
+//export Java_io_github_senposage_wireguardtether_wireguard_WireGuardNative_generateKeyPair
+func Java_io_github_senposage_wireguardtether_wireguard_WireGuardNative_generateKeyPair(env *C.JNIEnv, _ C.jobject) C.jstring {
 	privateKey, publicKey, err := keyPair()
 	if err != nil {
 		return 0
@@ -68,8 +68,8 @@ func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_generateKeyPair(env *C
 	return writeString(env, privateKey+"\n"+publicKey)
 }
 
-//export Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_start
-func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_start(env *C.JNIEnv, _ C.jobject, host, privateKey, peerKey, clientIPv4, clientIPv6 C.jstring, port C.jint, preferred, current C.jlong) C.jstring {
+//export Java_io_github_senposage_wireguardtether_wireguard_WireGuardNative_start
+func Java_io_github_senposage_wireguardtether_wireguard_WireGuardNative_start(env *C.JNIEnv, _ C.jobject, host, privateKey, peerKey, clientIPv4, clientIPv6 C.jstring, port C.jint, preferred, current C.jlong) C.jstring {
 	gatewayLock.Lock()
 	defer gatewayLock.Unlock()
 	if runningGateway != nil {
@@ -106,8 +106,8 @@ func bindNetwork(network uint64, fd uintptr) error {
 	return nil
 }
 
-//export Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_updateNetwork
-func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_updateNetwork(env *C.JNIEnv, receiver C.jobject, preferred, current C.jlong) {
+//export Java_io_github_senposage_wireguardtether_wireguard_WireGuardNative_updateNetwork
+func Java_io_github_senposage_wireguardtether_wireguard_WireGuardNative_updateNetwork(env *C.JNIEnv, receiver C.jobject, preferred, current C.jlong) {
 	gatewayLock.Lock()
 	defer gatewayLock.Unlock()
 	if runningGateway != nil {
@@ -115,8 +115,8 @@ func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_updateNetwork(env *C.J
 	}
 }
 
-//export Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_latestPacketTime
-func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_latestPacketTime(env *C.JNIEnv, receiver C.jobject) C.jlong {
+//export Java_io_github_senposage_wireguardtether_wireguard_WireGuardNative_latestPacketTime
+func Java_io_github_senposage_wireguardtether_wireguard_WireGuardNative_latestPacketTime(env *C.JNIEnv, receiver C.jobject) C.jlong {
 	gatewayLock.Lock()
 	defer gatewayLock.Unlock()
 	if runningGateway == nil {
@@ -125,8 +125,8 @@ func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_latestPacketTime(env *
 	return C.jlong(runningGateway.virtual.latestPacketTime.Load())
 }
 
-//export Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_peerAddresses
-func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_peerAddresses(env *C.JNIEnv, receiver C.jobject) C.jstring {
+//export Java_io_github_senposage_wireguardtether_wireguard_WireGuardNative_peerAddresses
+func Java_io_github_senposage_wireguardtether_wireguard_WireGuardNative_peerAddresses(env *C.JNIEnv, receiver C.jobject) C.jstring {
 	gatewayLock.Lock()
 	defer gatewayLock.Unlock()
 	var result strings.Builder
@@ -138,8 +138,8 @@ func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_peerAddresses(env *C.J
 	return writeString(env, result.String())
 }
 
-//export Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_stop
-func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_stop(env *C.JNIEnv, receiver C.jobject) {
+//export Java_io_github_senposage_wireguardtether_wireguard_WireGuardNative_stop
+func Java_io_github_senposage_wireguardtether_wireguard_WireGuardNative_stop(env *C.JNIEnv, receiver C.jobject) {
 	gatewayLock.Lock()
 	defer gatewayLock.Unlock()
 	if runningGateway != nil {
@@ -148,8 +148,8 @@ func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_stop(env *C.JNIEnv, re
 	}
 }
 
-//export Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_addCompanionPeer
-func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_addCompanionPeer(env *C.JNIEnv, receiver C.jobject, key, ipv4, ipv6 C.jstring) C.jstring {
+//export Java_io_github_senposage_wireguardtether_wireguard_WireGuardNative_addCompanionPeer
+func Java_io_github_senposage_wireguardtether_wireguard_WireGuardNative_addCompanionPeer(env *C.JNIEnv, receiver C.jobject, key, ipv4, ipv6 C.jstring) C.jstring {
 	gatewayLock.Lock()
 	defer gatewayLock.Unlock()
 	if runningGateway == nil {
@@ -170,8 +170,8 @@ func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_addCompanionPeer(env *
 	return 0
 }
 
-//export Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_removeCompanionPeer
-func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_removeCompanionPeer(env *C.JNIEnv, receiver C.jobject, key C.jstring) C.jstring {
+//export Java_io_github_senposage_wireguardtether_wireguard_WireGuardNative_removeCompanionPeer
+func Java_io_github_senposage_wireguardtether_wireguard_WireGuardNative_removeCompanionPeer(env *C.JNIEnv, receiver C.jobject, key C.jstring) C.jstring {
 	gatewayLock.Lock()
 	defer gatewayLock.Unlock()
 	if runningGateway == nil {
@@ -187,8 +187,8 @@ func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_removeCompanionPeer(en
 	return 0
 }
 
-//export Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_startClient
-func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_startClient(env *C.JNIEnv, receiver C.jobject, tunFD, socketFD C.jint, privateKey, serverKey, endpoint C.jstring) C.jstring {
+//export Java_io_github_senposage_wireguardtether_wireguard_WireGuardNative_startClient
+func Java_io_github_senposage_wireguardtether_wireguard_WireGuardNative_startClient(env *C.JNIEnv, receiver C.jobject, tunFD, socketFD C.jint, privateKey, serverKey, endpoint C.jstring) C.jstring {
 	clientLock.Lock()
 	defer clientLock.Unlock()
 	if runningClient != nil {
@@ -258,8 +258,8 @@ func startClient(tunFD, socketFD int, private, peer string, remote netip.AddrPor
 	return wg, nil
 }
 
-//export Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_clientHandshakeTime
-func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_clientHandshakeTime(env *C.JNIEnv, receiver C.jobject) C.jlong {
+//export Java_io_github_senposage_wireguardtether_wireguard_WireGuardNative_clientHandshakeTime
+func Java_io_github_senposage_wireguardtether_wireguard_WireGuardNative_clientHandshakeTime(env *C.JNIEnv, receiver C.jobject) C.jlong {
 	clientLock.Lock()
 	defer clientLock.Unlock()
 	if runningClient == nil {
@@ -278,8 +278,8 @@ func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_clientHandshakeTime(en
 	return 0
 }
 
-//export Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_stopClient
-func Java_com_pyamsoft_tetherfi_wireguard_WireGuardNative_stopClient(env *C.JNIEnv, receiver C.jobject) {
+//export Java_io_github_senposage_wireguardtether_wireguard_WireGuardNative_stopClient
+func Java_io_github_senposage_wireguardtether_wireguard_WireGuardNative_stopClient(env *C.JNIEnv, receiver C.jobject) {
 	clientLock.Lock()
 	defer clientLock.Unlock()
 	if runningClient != nil {

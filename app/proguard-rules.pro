@@ -20,7 +20,7 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 
--dontwarn com.pyamsoft.tetherfi.**
+-dontwarn io.github.senposage.wireguardtether.**
 
 # We are open source, we don't need obfuscation.
 # We will still use optimizations though

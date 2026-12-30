@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
   ~ Copyright 2026 pyamsoft
+  ~ Modified for Wire Guard Tether.
   ~
   ~ Licensed under the Apache License, Version 2.0 (the "License");
   ~ you may not use this file except in compliance with the License.
@@ -23,8 +24,8 @@
   >
     <intent
       android:action="android.intent.action.VIEW"
-      android:targetClass="com.pyamsoft.tetherfi.tile.ProxyTileActivity"
-      android:targetPackage="com.pyamsoft.tetherfi"
+      android:targetClass="io.github.senposage.wireguardtether.tile.ProxyTileActivity"
+      android:targetPackage="@string/shortcut_target_package"
     />
   </shortcut>
 
@@ -35,9 +36,9 @@
     android:shortcutShortLabel="@string/start_hotspot"
   >
     <intent
-      android:action="com.pyamsoft.tetherfi.action.START"
-      android:targetClass="com.pyamsoft.tetherfi.tile.ProxyTileActivity"
-      android:targetPackage="com.pyamsoft.tetherfi"
+      android:action="io.github.senposage.wireguardtether.action.START"
+      android:targetClass="io.github.senposage.wireguardtether.tile.ProxyTileActivity"
+      android:targetPackage="@string/shortcut_target_package"
     />
   </shortcut>
 
@@ -48,9 +49,9 @@
     android:shortcutShortLabel="@string/stop_hotspot"
   >
     <intent
-      android:action="com.pyamsoft.tetherfi.action.STOP"
-      android:targetClass="com.pyamsoft.tetherfi.tile.ProxyTileActivity"
-      android:targetPackage="com.pyamsoft.tetherfi"
+      android:action="io.github.senposage.wireguardtether.action.STOP"
+      android:targetClass="io.github.senposage.wireguardtether.tile.ProxyTileActivity"
+      android:targetPackage="@string/shortcut_target_package"
     />
   </shortcut>
 </shortcuts>

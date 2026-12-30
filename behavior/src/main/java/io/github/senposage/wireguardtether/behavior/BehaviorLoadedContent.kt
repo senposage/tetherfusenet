@@ -1,0 +1,229 @@
+/*
+ * Copyright 2026 pyamsoft
+ * Modified for Wire Guard Tether.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at:
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+@file:LintIgnoreTooManyFunctions
+
+package io.github.senposage.wireguardtether.behavior
+
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.tooling.preview.Preview
+import com.pyamsoft.pydroid.core.LintIgnoreTooManyFunctions
+import com.pyamsoft.pydroid.theme.keylines
+import io.github.senposage.wireguardtether.behavior.sections.expert.renderExpertSettings
+import io.github.senposage.wireguardtether.behavior.sections.operating.renderOperatingSettings
+import io.github.senposage.wireguardtether.behavior.sections.tweaks.renderTweaks
+import io.github.senposage.wireguardtether.ui.BottomPadding
+import io.github.senposage.wireguardtether.ui.LANDSCAPE_MAX_WIDTH
+import org.jetbrains.annotations.TestOnly
+
+private enum class BehaviorLoadedContentTypes {
+  SPACER,
+  BOTTOM_SPACER,
+}
+
+internal fun LazyListScope.renderLoadedContent(
+    itemModifier: Modifier = Modifier,
+    appName: String,
+    state: BehaviorViewState,
+    isEditable: Boolean,
+
+    // Battery
+    onOpenBatterySettings: () -> Unit,
+
+    // Notification
+    showNotificationSettings: Boolean,
+    onRequestNotificationPermission: () -> Unit,
+
+    // Tweaks
+    onToggleIgnoreVpn: () -> Unit,
+    onToggleIgnoreLocation: () -> Unit,
+    onToggleShutdownWithNoClients: () -> Unit,
+    onToggleKeepScreenOn: () -> Unit,
+    onToggleWakeLock: () -> Unit,
+
+    // Expert
+    onShowSocketTimeout: () -> Unit,
+) {
+  renderOperatingSettings(
+      itemModifier = itemModifier,
+      isEditable = isEditable,
+      appName = appName,
+      state = state,
+      showNotificationSettings = showNotificationSettings,
+      onDisableBatteryOptimizations = onOpenBatterySettings,
+      onNotificationPermissionRequest = onRequestNotificationPermission,
+  )
+
+  item(
+      contentType = BehaviorLoadedContentTypes.SPACER,
+  ) {
+    Spacer(
+        modifier = itemModifier.height(MaterialTheme.keylines.content * 2),
+    )
+  }
+
+  renderTweaks(
+      itemModifier = itemModifier,
+      isEditable = isEditable,
+      appName = appName,
+      state = state,
+      onToggleIgnoreVpn = onToggleIgnoreVpn,
+      onToggleIgnoreLocation = onToggleIgnoreLocation,
+      onToggleShutdownWithNoClients = onToggleShutdownWithNoClients,
+      onToggleKeepScreenOn = onToggleKeepScreenOn,
+  )
+
+  renderExpertSettings(
+      itemModifier = itemModifier,
+      state = state,
+      isEditable = isEditable,
+      appName = appName,
+      onShowSocketTimeout = onShowSocketTimeout,
+      onToggleWakeLock = onToggleWakeLock,
+  )
+
+  item(
+      contentType = BehaviorLoadedContentTypes.BOTTOM_SPACER,
+  ) {
+    BottomPadding()
+  }
+}
+
+@TestOnly
+@Composable
+private fun PreviewLoadedContent(
+    isEditable: Boolean,
+    showNotifications: Boolean,
+) {
+  LazyColumn {
+    renderLoadedContent(
+        itemModifier = Modifier.widthIn(LANDSCAPE_MAX_WIDTH),
+        state =
+            MutableBehaviorViewState().apply {
+              loadingState.value = BehaviorViewState.LoadingState.DONE
+            },
+        appName = "TEST",
+        onRequestNotificationPermission = {},
+        onOpenBatterySettings = {},
+        onToggleIgnoreVpn = {},
+        onToggleShutdownWithNoClients = {},
+        onShowSocketTimeout = {},
+        isEditable = isEditable,
+        showNotificationSettings = showNotifications,
+        onToggleKeepScreenOn = {},
+        onToggleIgnoreLocation = {},
+        onToggleWakeLock = {},
+    )
+  }
+}
+
+@TestOnly
+@Composable
+private fun PreviewEmpty(isEditable: Boolean, showNotifications: Boolean) {
+  PreviewLoadedContent(
+      isEditable = isEditable,
+      showNotifications = showNotifications,
+  )
+}
+
+@TestOnly
+@Composable
+private fun PreviewConnected(isEditable: Boolean, showNotifications: Boolean) {
+  PreviewLoadedContent(
+      isEditable = isEditable,
+      showNotifications = showNotifications,
+  )
+}
+
+@Composable
+@Preview(showBackground = true)
+private fun PreviewEmptyEditableNoNotifications() {
+  PreviewEmpty(
+      isEditable = true,
+      showNotifications = false,
+  )
+}
+
+@Composable
+@Preview(showBackground = true)
+private fun PreviewEmptyEditableWithNotifications() {
+  PreviewEmpty(
+      isEditable = true,
+      showNotifications = true,
+  )
+}
+
+@Composable
+@Preview(showBackground = true)
+private fun PreviewEmptyNoEditableNoNotifications() {
+  PreviewEmpty(
+      isEditable = false,
+      showNotifications = false,
+  )
+}
+
+@Composable
+@Preview(showBackground = true)
+private fun PreviewEmptyNoEditableWithNotifications() {
+  PreviewEmpty(
+      isEditable = false,
+      showNotifications = true,
+  )
+}
+
+@Composable
+@Preview(showBackground = true)
+private fun PreviewConnectedEditableNoNotifications() {
+  PreviewConnected(
+      isEditable = true,
+      showNotifications = false,
+  )
+}
+
+@Composable
+@Preview(showBackground = true)
+private fun PreviewConnectedEditableWithNotifications() {
+  PreviewConnected(
+      isEditable = true,
+      showNotifications = true,
+  )
+}
+
+@Composable
+@Preview(showBackground = true)
+private fun PreviewConnectedNoEditableNoNotifications() {
+  PreviewConnected(
+      isEditable = false,
+      showNotifications = false,
+  )
+}
+
+@Composable
+@Preview(showBackground = true)
+private fun PreviewConnectedNoEditableWithNotifications() {
+  PreviewConnected(
+      isEditable = false,
+      showNotifications = true,
+  )
+}

@@ -1,0 +1,9 @@
+Wire Guard Tether
+
+Based on TetherFuseNet by pyamsoft.
+Copyright 2026 pyamsoft. The original copyright notices accompany their respective source files.
+Wire Guard Tether modifies the original application and adds WireGuard sharing,
+Bluetooth automation, a companion application, and release diagnostics.
+
+The phone application also uses PYDroid and Cachify libraries by pyamsoft.
+WireGuard and pairing dependency notices accompany the applications in the license assets.

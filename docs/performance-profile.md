@@ -40,11 +40,16 @@ The CPU rails drew about 17 mW less in the event-path sample, a 37% difference a
 - Settings offer **System events only**. It uses Companion Device connect and disconnect callbacks without starting the 10-second loop or acquiring its partial wake lock. The existing polling interval and device selections are saved separately.
 - Startup restores observations in event-only mode. Switching modes restores Android observations before committing the choice and stopping polling. A failed registration leaves the previous setting in place.
 - Polling checks Nearby devices permission before acquiring a wake lock. **Allow Bluetooth polling** requests the specific Bluetooth permission when it is missing. Losing access to the polling APIs leaves the registered system events available. An association with no readable address is skipped for snapshots without being treated as removed.
-- The two Bluetooth monitoring services are enabled only on Android 16 and later. Traditional Chinese translations cover Bluetooth automation and the WireGuard setup screens.
+- This profile used Android 16's companion-device events. The v1 candidate also supports Bluetooth link broadcasts on Android 14 and 15. Traditional Chinese translations cover Bluetooth automation and the WireGuard setup screens.
 
 On the final debug build, an Android-simulated Bluetooth connect started the Bluetooth-owned sharing service with the screen off. The simulated disconnect stopped it in about 2.3 seconds, including the existing two-second grace period. The Pixel’s Nearby devices permission was denied during that run and there was no active polling wake lock. This verifies the Android callback path on this Pixel. A physical accessory reconnect and cold-boot test remain separate checks. [Android Companion Device presence events](https://developer.android.com/reference/android/companion/DevicePresenceEvent.html)
 
 Both APKs built successfully. The app, companion, service, status, and WireGuard unit-test tasks passed. Android lint reported zero errors and seven warnings for the phone app. Unit coverage exercises startup routing, selection persistence, registration failure, polling permission, the older-Android resource gate, and system-event start and stop.
+
+## Follow-up after field testing
+
+- New Bluetooth setups now default to **System events only**. Existing setups with a saved polling interval or device selection keep polling unless they explicitly selected system events. The chosen mode is saved when the selection is first changed, so adding a device cannot silently switch the default. DataStore tests cover a new selection, upgrades, and preserving a saved interval and mode.
+- Settings show the current monitoring mode as a full-width filled button with a down arrow. Device management and battery settings use outlined buttons. The permission action uses a filled button. The Change and Remove buttons can wrap on narrow screens. The monitoring button retains its enabled and disabled accessibility states and opens the existing chooser.
 
 ## Gateway profile and Rust decision
 

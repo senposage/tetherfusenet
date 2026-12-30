@@ -1,0 +1,43 @@
+/*
+ * Copyright 2026 pyamsoft
+ * Modified for Wire Guard Tether.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at:
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package io.github.senposage.wireguardtether.server.proxy.session.netty.handler.channel
+
+import android.net.Network
+import com.pyamsoft.pydroid.util.AppDispatchers
+import io.github.senposage.wireguardtether.server.proxy.SocketTagger
+import io.github.senposage.wireguardtether.server.proxy.session.netty.factory.NetworkBoundSocketChannelFactory
+import io.netty.channel.socket.SocketChannel
+import kotlinx.coroutines.CoroutineScope
+
+internal class TcpChannelCreator
+internal constructor(
+    scope: CoroutineScope,
+    dispatchers: AppDispatchers,
+    socketTagger: SocketTagger,
+    resolveAndroidPreferredNetwork: () -> Network?,
+) :
+    AbstractChannelCreator<SocketChannel>(
+        scope = scope,
+        dispatchers = dispatchers,
+        channelFactoryCreator = {
+          NetworkBoundSocketChannelFactory(
+              socketTagger = socketTagger,
+              resolveAndroidPreferredNetwork = resolveAndroidPreferredNetwork,
+          )
+        },
+    )

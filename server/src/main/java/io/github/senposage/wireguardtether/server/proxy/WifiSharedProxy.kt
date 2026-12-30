@@ -1,0 +1,404 @@
+/*
+ * Copyright 2026 pyamsoft
+ * Modified for Wire Guard Tether.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at:
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+@file:LintIgnoreTooManyFunctions
+
+package io.github.senposage.wireguardtether.server.proxy
+
+import androidx.annotation.CheckResult
+import com.pyamsoft.pydroid.bus.EventBus
+import com.pyamsoft.pydroid.core.LintIgnoreLongMethod
+import com.pyamsoft.pydroid.core.LintIgnoreTooGenericExceptionCaught
+import com.pyamsoft.pydroid.core.LintIgnoreTooManyFunctions
+import com.pyamsoft.pydroid.core.ThreadEnforcer
+import com.pyamsoft.pydroid.util.AppDispatchers
+import com.pyamsoft.pydroid.util.ifNotCancellation
+import io.github.senposage.wireguardtether.core.AppDevEnvironment
+import io.github.senposage.wireguardtether.core.Timber
+import io.github.senposage.wireguardtether.server.BaseServer
+import io.github.senposage.wireguardtether.server.ProxyPreferences
+import io.github.senposage.wireguardtether.server.ServerInternalApi
+import io.github.senposage.wireguardtether.server.broadcast.BroadcastNetworkStatus
+import io.github.senposage.wireguardtether.server.clients.ClientEraser
+import io.github.senposage.wireguardtether.server.clients.StartedClients
+import io.github.senposage.wireguardtether.server.event.ServerShutdownEvent
+import io.github.senposage.wireguardtether.server.lock.Locker
+import io.github.senposage.wireguardtether.server.proxy.manager.ProxyManager
+import io.github.senposage.wireguardtether.server.status.RunningStatus
+import io.github.senposage.wireguardtether.server.status.WireGuardServiceStatus
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+@Singleton
+internal class WifiSharedProxy
+@Inject
+internal constructor(
+    @param:ServerInternalApi private val factory: ProxyManager.Factory,
+    private val enforcer: ThreadEnforcer,
+    private val clientEraser: ClientEraser,
+    private val startedClients: StartedClients,
+    private val shutdownBus: EventBus<ServerShutdownEvent>,
+    private val appEnvironment: AppDevEnvironment,
+    private val preferences: ProxyPreferences,
+    private val wireGuard: WireGuardServiceStatus,
+    private val dispatchers: AppDispatchers,
+    status: ProxyStatus,
+) : BaseServer(status), SharedProxy {
+
+  private val overallState = MutableStateFlow(ProxyState())
+
+  private fun readyState(ready: Boolean) {
+    overallState.update { it.copy(ready = ready) }
+  }
+
+  private fun resetState() {
+    readyState(ready = false)
+  }
+
+  private suspend fun shutdownProxyServerWithCause(e: Throwable) {
+    reset()
+    status.set(RunningStatus.ProxyError(e))
+    shutdownBus.emit(ServerShutdownEvent(throwable = e))
+  }
+
+  private suspend fun handleServerLoopError(e: Throwable) {
+    Timber.e(e) { "Error running server loop" }
+    shutdownProxyServerWithCause(e)
+  }
+
+  private suspend fun beginProxyLoop(
+      lock: Locker.Lock,
+      info: BroadcastNetworkStatus.ConnectionInfo.Connected,
+      isHttpEnabled: Boolean,
+      isSocksEnabled: Boolean,
+  ) {
+    enforcer.assertOffMainThread()
+
+    try {
+      val port = preferences.listenForPortChanges().first()
+
+      Timber.d {
+        "Begin proxy server loop: $info ($port)"
+      }
+      factory
+          .create(
+              info = info,
+              port = port,
+              isHttpEnabled = isHttpEnabled,
+              isSocksEnabled = isSocksEnabled,
+          )
+          .loop(
+              lock = lock,
+              onOpened = { readyState(ready = true) },
+              onClosing = {
+                // Closing, we mark as stopping early
+                status.set(RunningStatus.Stopping)
+                readyState(ready = false)
+              },
+              onClosed = {
+                Timber.d { "Proxy Server is Done!" }
+                broadcastProxyStop()
+              },
+              onError = { e -> e.ifNotCancellation { handleServerLoopError(e) } },
+          )
+    } catch (@LintIgnoreTooGenericExceptionCaught e: Throwable) {
+      e.ifNotCancellation { handleServerLoopError(e) }
+    }
+  }
+
+  private suspend fun proxyLoop(
+      lock: Locker.Lock,
+      info: BroadcastNetworkStatus.ConnectionInfo.Connected,
+      isHttpEnabled: Boolean,
+      isSocksEnabled: Boolean,
+      isWireGuardEnabled: Boolean,
+  ) {
+    if (isWireGuardEnabled) {
+      wireGuard.state
+          .filterNotNull()
+          .filter { it.enabled }
+          .collect { current ->
+            status.set(current.status, clearError = true)
+          }
+      return
+    }
+
+    val fakeError = appEnvironment.isProxyFakeError
+    if (fakeError.first()) {
+      Timber.w { "DEBUG forcing Fake Proxy Error" }
+      status.set(RunningStatus.ProxyError(RuntimeException("DEBUG: Force Fake Proxy Error")))
+      return
+    }
+
+    if (!isHttpEnabled && !isSocksEnabled) {
+      status.set(
+          RunningStatus.ProxyError(
+              IllegalStateException("Enable WireGuard, HTTP or SOCKS to share internet"),
+          ),
+          clearError = true,
+      )
+      awaitCancellation()
+    } else {
+      wireGuard.withTransport {
+        beginProxyLoop(
+            lock = lock,
+            info = info,
+            isHttpEnabled = isHttpEnabled,
+            isSocksEnabled = isSocksEnabled,
+        )
+      }
+    }
+  }
+
+  private fun reset() {
+    enforcer.assertOffMainThread()
+
+    clientEraser.clear()
+    resetState()
+  }
+
+  private fun broadcastProxyStop() {
+    enforcer.assertOffMainThread()
+
+    // Update status if we were running
+    if (status.get() is RunningStatus.Running) {
+      status.set(RunningStatus.Stopping)
+    }
+
+    reset()
+    status.set(RunningStatus.NotRunning)
+  }
+
+  private fun CoroutineScope.watchServerReadyStatus() {
+    // When all proxy bits declare they are ready, the proxy status is "ready"
+    overallState
+        .map { it.isReady() }
+        .filter { it }
+        .also { f ->
+          launch(context = dispatchers.default) {
+            f.collect { ready ->
+              if (ready) {
+                Timber.d { "Proxy has fully launched, update status!" }
+                status.set(RunningStatus.Running)
+              }
+            }
+          }
+        }
+  }
+
+  private suspend fun startServer(
+      lock: Locker.Lock,
+      info: BroadcastNetworkStatus.ConnectionInfo.Connected,
+      isHttpEnabled: Boolean,
+      isSocksEnabled: Boolean,
+  ) {
+    try {
+      wireGuard.state
+          .filterNotNull()
+          .map { it.enabled }
+          .distinctUntilChanged()
+          .collectLatest { isWireGuardEnabled ->
+            reset()
+            status.set(RunningStatus.Starting, clearError = true)
+            coroutineScope {
+              if (!isWireGuardEnabled) watchServerReadyStatus()
+              launch(context = dispatchers.default) { startedClients.started() }
+              proxyLoop(lock, info, isHttpEnabled, isSocksEnabled, isWireGuardEnabled)
+            }
+          }
+    } finally {
+      Timber.d { "Stopped Proxy Server" }
+    }
+  }
+
+  private suspend fun Job.stopProxyLoop() {
+    status.set(RunningStatus.Stopping)
+    cancelAndJoin()
+  }
+
+  @LintIgnoreLongMethod
+  override suspend fun start(
+      lock: Locker.Lock,
+      connectionStatus: Flow<BroadcastNetworkStatus.ConnectionInfo>,
+  ) =
+      withContext(context = dispatchers.io) {
+        // Scope local
+        val mutex = Mutex()
+
+        var proxyJob: Job? = null
+        var killTimerJob: Job? = null
+
+        // Watch the connection status
+        val isHttpEnabled = preferences.listenForHttpEnabledChanges().first()
+        val isSocksEnabled = preferences.listenForSocksEnabledChanges().first()
+
+        try {
+
+          // Launch a new scope so this function won't proceed to finally block until the scope is
+          // completed/cancelled
+          //
+          // This will suspend until the proxy server loop dies
+          coroutineScope {
+            val scope = this
+
+            // Watch the connection status for valid info
+            connectionStatus.distinctUntilChanged().collect { info ->
+              when (info) {
+                is BroadcastNetworkStatus.ConnectionInfo.Connected -> {
+                  // Connected is good, we can launch
+                  // This will re-launch any time the connection info changes
+
+                  mutex.withLock {
+                    // Kill timer, we have something now
+                    killTimerJob?.cancelAndJoin()
+                    killTimerJob = null
+
+                    proxyJob?.stopProxyLoop()
+                    proxyJob = null
+                  }
+
+                  // Reset old
+                  reset()
+
+                  mutex.withLock {
+
+                    // Hold onto the job here so we can cancel it if we need to
+                    proxyJob =
+                        scope.launch(context = dispatchers.default) {
+                          startServer(
+                              lock = lock,
+                              info = info,
+                              isHttpEnabled = isHttpEnabled,
+                              isSocksEnabled = isSocksEnabled,
+                          )
+                        }
+                  }
+                }
+
+                is BroadcastNetworkStatus.ConnectionInfo.Empty -> {
+                  Timber.w { "Connection EMPTY, shut down Proxy" }
+
+                  // Empty is missing the channel, bad
+                  mutex.withLock {
+                    proxyJob?.stopProxyLoop()
+                    proxyJob = null
+                  }
+
+                  broadcastProxyStop()
+
+                  // Mark us as starting
+                  // don't clear errors if they exist
+                  status.set(RunningStatus.Starting)
+
+                  mutex.withLock {
+                    // Assign kill timer when we first see EMPTY
+                    if (killTimerJob == null) {
+                      killTimerJob =
+                          scope.launch(context = dispatchers.default) {
+                            delay(5.seconds)
+
+                            Timber.w { "Connection has been EMPTY for too long!" }
+
+                            // Stop the proxy again so the user can interact with UI
+                            broadcastProxyStop()
+                          }
+                    }
+                  }
+                }
+
+                is BroadcastNetworkStatus.ConnectionInfo.Error -> {
+                  Timber.w { "Connection ERROR, shut down Proxy" }
+
+                  // Error is bad, shut down the proxy
+                  mutex.withLock {
+                    // Kill timer, we are dead
+                    killTimerJob?.cancelAndJoin()
+                    killTimerJob = null
+
+                    proxyJob?.stopProxyLoop()
+                    proxyJob = null
+                  }
+                  broadcastProxyStop()
+                }
+
+                is BroadcastNetworkStatus.ConnectionInfo.Unchanged -> {
+                  Timber.w { "UNCHANGED SHOULD NOT HAPPEN" }
+                  shutdownProxyServerWithCause(UNCHANGED_SHOULD_NOT_HAPPEN_ERROR)
+                }
+              }
+            }
+          }
+        } finally {
+          withContext(context = NonCancellable) {
+            Timber.d { "Shutting down proxy..." }
+
+            // Kill proxy job
+            mutex.withLock {
+              killTimerJob?.cancelAndJoin()
+              proxyJob?.stopProxyLoop()
+            }
+
+            // We will then await the onClosed() event
+            // but it may never come if the proxy server is in the ERROR state,
+            // so in that case fire it ourselves.
+            if (overallState.value.isReady()) {
+              Timber.d { "Awaiting proxy server close event..." }
+            } else {
+              Timber.d { "Manually firing Proxy CLOSE event!" }
+              broadcastProxyStop()
+            }
+          }
+        }
+      }
+
+  private data class ProxyState(
+      val ready: Boolean = false,
+  ) {
+
+    @CheckResult
+    fun isReady(): Boolean {
+      return ready
+    }
+  }
+
+  companion object {
+
+    private val UNCHANGED_SHOULD_NOT_HAPPEN_ERROR =
+        AssertionError("ConnectionInfo.Unchanged should never escape the server-module internals.")
+  }
+}

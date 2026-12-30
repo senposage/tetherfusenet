@@ -1,3 +1,4 @@
+<!-- Modified for Wire Guard Tether. -->
 # Wire Guard Tether
 
 Share an Android phone’s internet connection over Wi-Fi Direct. Wire Guard Tether supports
@@ -10,6 +11,8 @@ Get the phone APK and the optional companion APK from
 [Wire Guard Tether releases](https://github.com/senposage/wire-guard-tether/releases).
 Install the phone APK on the Android device sharing its connection. Use the companion APK
 or a standard WireGuard client on each device that will connect.
+
+Follow the [quick start](docs/quick-start.md) to pair a companion or import a WireGuard profile.
 
 ## WireGuard tethering
 
@@ -39,7 +42,8 @@ it connects, including when the Wi-Fi Direct address changes. If the device susp
 stack during sleep, Companion checks the connection and rebuilds the tunnel on wake. Android's
 Always-on setting lets the system relaunch the service if it stops.
 Paired companions can connect at the same time. Use **Remove** next to the selected companion on
-the phone to revoke just that pairing. An existing pairing is preserved when updating both apps.
+the phone to revoke just that pairing. The first v1 install uses new package IDs and needs fresh
+pairing. Subsequent updates under these package IDs preserve pairings.
 
 ### Manual WireGuard clients
 
@@ -51,12 +55,15 @@ client's private key. Update the endpoint in the client if the Wi-Fi Direct addr
 
 ## Bluetooth automation
 
-On Android 16 and later, open **Settings** and add one or more devices under **Bluetooth automation**. A connection
+On Android 14 and later, open **Settings** and add one or more paired devices under **Bluetooth automation**. A connection
 from any selected device can start sharing. When the active Bluetooth device disconnects,
 sharing stops and restarts if another selected device is still connected. The polling interval
-is configurable. Choose **System events only** under **Bluetooth monitoring** to use Android
-connect and disconnect events without the polling service or its wake lock. Use a polling
-interval if your device misses events.
+is configurable. New setups use **System events only**, which reacts to Android Bluetooth
+connect and disconnect events without a polling wake lock. Existing monitoring choices are
+preserved. On Android 14 and 15, a one-time audio-profile check can recover an already
+connected classic Bluetooth audio device at startup. Other devices may need to reconnect after
+the phone's first unlock. On these versions, optional polling can also detect an established
+classic audio connection. Live connect and disconnect events come from Android.
 
 ## Proxy sharing
 
@@ -66,7 +73,8 @@ explains how to configure a client. Some apps may ignore the system proxy or nee
 
 ## Development
 
-See the [contribution rules](CONTRIBUTING.md) and [performance profile](docs/performance-profile.md).
+See the [contribution rules](CONTRIBUTING.md), [release guide](docs/releasing.md), and
+[performance profile](docs/performance-profile.md).
 
 Report issues and propose changes in the
 [Wire Guard Tether repository](https://github.com/senposage/wire-guard-tether/issues).
@@ -77,7 +85,7 @@ Run `go test ./...` from `wireguard/native` to exercise the userspace gateway wi
 
 ## License
 
-Apache 2
+Apache 2.0. See the [license](LICENSE) and [attribution notices](NOTICE).
 
 ```
 Copyright 2026 pyamsoft

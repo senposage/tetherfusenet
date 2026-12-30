@@ -1,5 +1,6 @@
 <!--
   ~ Copyright 2026 pyamsoft
+  ~ Modified for Wire Guard Tether.
   ~
   ~ Licensed under the Apache License, Version 2.0 (the "License");
   ~ you may not use this file except in compliance with the License.
@@ -17,4 +18,5 @@
   <string name="app_name">Wire Guard Tether</string>
   <string name="toggle_hotspot_shortcut">啟/停 Wire Guard Tether 熱點</string>
   <string name="pydroid_url">https://github.com/senposage/wire-guard-tether/blob/wire-guard-tether/HELP.md#attribution</string>
+  <string name="release_diagnostics_unavailable">無法讀取診斷資訊。請再試一次。</string>
 </resources>

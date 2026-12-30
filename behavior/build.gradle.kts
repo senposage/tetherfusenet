@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 pyamsoft
+ * Modified for Wire Guard Tether.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,7 +26,7 @@ plugins {
 }
 
 android {
-  namespace = "com.pyamsoft.tetherfi.behavior"
+  namespace = "io.github.senposage.wireguardtether.behavior"
 
   compileSdk = libs.versions.compileSdk.get().toInt()
   compileSdkMinor = libs.versions.compileSdkMinor.get().toInt()

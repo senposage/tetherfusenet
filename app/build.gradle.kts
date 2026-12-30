@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 pyamsoft
+ * Modified for Wire Guard Tether.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,7 +20,6 @@ import com.android.build.api.instrumentation.ClassContext
 import com.android.build.api.instrumentation.ClassData
 import com.android.build.api.instrumentation.InstrumentationParameters
 import com.android.build.api.instrumentation.InstrumentationScope
-import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import org.objectweb.asm.ClassVisitor
@@ -100,16 +100,16 @@ androidComponents {
 }
 
 android {
-  namespace = "com.pyamsoft.tetherfi"
+  namespace = "io.github.senposage.wireguardtether"
 
   compileSdk = libs.versions.compileSdk.get().toInt()
   compileSdkMinor = libs.versions.compileSdkMinor.get().toInt()
 
   defaultConfig {
-    applicationId = "com.pyamsoft.tetherfi"
+    applicationId = "io.github.senposage.wireguardtether"
 
-    versionCode = 81
-    versionName = "20261214-1"
+    versionCode = 1
+    versionName = "1.0.0"
 
     minSdk = libs.versions.minSdk.get().toInt()
     targetSdk = libs.versions.targetSdk.get().toInt()
@@ -129,21 +129,6 @@ android {
       keyAlias = "androiddebugkey"
       keyPassword = "android"
       storePassword = "android"
-    }
-    create("release") {
-      // For some reason with Gradle 8.5 and AGP 8.2.0 we need to load local.properties manually?
-      // https://stackoverflow.com/questions/21999829/how-do-i-read-properties-defined-in-local-properties-in-build-gradle
-      //
-      // Be sure to close the file after!
-      val rootPath = isolated.rootProject.projectDirectory.asFile.absolutePath
-      val properties = file("$rootPath/local.properties").reader().use {
-        r -> Properties().apply { load(r) }
-      }
-
-      storeFile = file(properties.getProperty("BUNDLE_STORE_FILE") ?: "CANNOT BUILD")
-      keyAlias = properties.getProperty("BUNDLE_KEY_ALIAS") ?: "CANNOT BUILD"
-      keyPassword = properties.getProperty("BUNDLE_KEY_PASSWD") ?: "CANNOT BUILD"
-      storePassword = properties.getProperty("BUNDLE_STORE_PASSWD") ?: "CANNOT BUILD"
     }
   }
 
@@ -174,7 +159,6 @@ android {
 
   buildTypes {
     release {
-      signingConfig = signingConfigs.getByName("release")
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -272,4 +256,5 @@ dependencies {
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.junit)
   testImplementation(libs.robolectric)
+  testImplementation(libs.compose.ui.test.junit4)
 }

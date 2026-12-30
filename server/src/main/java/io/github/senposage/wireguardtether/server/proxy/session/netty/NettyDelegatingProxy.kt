@@ -1,0 +1,150 @@
+/*
+ * Copyright 2026 pyamsoft
+ * Modified for Wire Guard Tether.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at:
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package io.github.senposage.wireguardtether.server.proxy.session.netty
+
+import android.net.Network
+import com.pyamsoft.pydroid.core.requireNotNull
+import com.pyamsoft.pydroid.util.AppDispatchers
+import io.github.senposage.wireguardtether.core.Timber
+import io.github.senposage.wireguardtether.server.ServerSocketTimeout
+import io.github.senposage.wireguardtether.server.clients.AllowedClients
+import io.github.senposage.wireguardtether.server.clients.BlockedClients
+import io.github.senposage.wireguardtether.server.clients.ClientResolver
+import io.github.senposage.wireguardtether.server.proxy.SocketTagger
+import io.github.senposage.wireguardtether.server.proxy.session.netty.handler.ProtocolDelegatingHandler
+import io.github.senposage.wireguardtether.server.proxy.session.netty.handler.channel.ChannelCreator
+import io.github.senposage.wireguardtether.server.proxy.session.netty.handler.channel.TcpChannelCreator
+import io.github.senposage.wireguardtether.server.proxy.session.netty.handler.channel.UdpChannelCreator
+import io.github.senposage.wireguardtether.server.proxy.session.netty.handler.channel.UdpChannelCreators
+import io.netty.channel.Channel
+import io.netty.channel.socket.SocketChannel
+import io.netty.handler.logging.LogLevel
+import io.netty.handler.logging.LoggingHandler
+import kotlinx.coroutines.CoroutineScope
+
+class NettyDelegatingProxy
+internal constructor(
+    host: String,
+    port: Int,
+    private val isDebug: Boolean,
+    private val resolveAndroidPreferredNetwork: () -> Network?,
+    private val isSocksEnabled: Boolean,
+    blockedClients: BlockedClients,
+    allowedClients: AllowedClients,
+    clientResolver: ClientResolver,
+    socketTagger: SocketTagger,
+    isHttpEnabled: Boolean,
+    serverSocketTimeout: ServerSocketTimeout,
+    dispatchers: AppDispatchers,
+    onOpened: () -> Unit,
+    onClosing: () -> Unit,
+    onClosed: () -> Unit,
+    onError: (Throwable) -> Unit,
+) :
+    NettyProxy(
+        dispatchers = dispatchers,
+        socketTagger = socketTagger,
+        host = host,
+        port = port,
+        onOpened = onOpened,
+        onClosing = onClosing,
+        onClosed = onClosed,
+        onError = onError,
+    ) {
+
+  private var udpSocketCreators: UdpChannelCreators? = null
+  private var tcpSocketCreator: ChannelCreator? = null
+
+  private val delegatingHandlerFactory =
+      ProtocolDelegatingHandler.factory(
+          isDebug = isDebug,
+          allowedClients = allowedClients,
+          blockedClients = blockedClients,
+          isHttpEnabled = isHttpEnabled,
+          serverSocketTimeout = serverSocketTimeout,
+          clientResolver = clientResolver,
+          dispatchers = dispatchers,
+      )
+
+  override fun onServerStarted(
+      scope: CoroutineScope,
+      channel: Channel,
+  ) {
+    Timber.d { "Netty proxy server initialized!" }
+
+    if (isSocksEnabled) {
+      udpSocketCreators =
+          UdpChannelCreators(
+              client =
+                  UdpChannelCreator(
+                      scope = scope,
+                      dispatchers = dispatchers,
+                      socketTagger = socketTagger,
+                      resolveAndroidPreferredNetwork = { null },
+                  ),
+              upstream =
+                  UdpChannelCreator(
+                      scope = scope,
+                      dispatchers = dispatchers,
+                      socketTagger = socketTagger,
+                      resolveAndroidPreferredNetwork = resolveAndroidPreferredNetwork,
+                  ),
+          )
+    }
+
+    tcpSocketCreator =
+        TcpChannelCreator(
+            scope = scope,
+            dispatchers = dispatchers,
+            socketTagger = socketTagger,
+            resolveAndroidPreferredNetwork = resolveAndroidPreferredNetwork,
+        )
+  }
+
+  override fun onServerStopped() {
+    udpSocketCreators = null
+    tcpSocketCreator = null
+  }
+
+  override fun onChannelInitialized(
+      scope: CoroutineScope,
+      channel: SocketChannel,
+  ) {
+    val pipeline = channel.pipeline()
+
+    if (isDebug) {
+      pipeline.addFirst(LoggingHandler(LogLevel.DEBUG))
+    }
+
+    // And bind our proxy relay handler
+    pipeline.addLast(
+        delegatingHandlerFactory.create(
+            ProtocolDelegatingHandler.Params(
+                scope = scope,
+
+                // This will be resolved in time I am pretty sure :)
+                tcp = tcpSocketCreator.requireNotNull(),
+
+                // If this is NULL, then SOCKS is disabled.
+                // If non-null SOCKS is enabled
+                udp = udpSocketCreators,
+            ),
+        ),
+    )
+  }
+}

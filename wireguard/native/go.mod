@@ -1,4 +1,4 @@
-module tetherfusenet/wireguard
+module github.com/senposage/wire-guard-tether/wireguard/native
 
 go 1.26.3
 

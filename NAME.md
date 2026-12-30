@@ -1,3 +1,4 @@
+<!-- Modified for Wire Guard Tether. -->
 # Wire Guard Tether
 
 Wire Guard Tether is a fork of TetherFuseNet by pyamsoft.

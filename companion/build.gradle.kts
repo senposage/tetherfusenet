@@ -7,22 +7,31 @@ plugins {
 }
 
 android {
-  namespace = "com.pyamsoft.tetherfi.companion"
+  namespace = "io.github.senposage.wireguardtether.companion"
   compileSdk = libs.versions.compileSdk.get().toInt()
   compileSdkMinor = libs.versions.compileSdkMinor.get().toInt()
   defaultConfig {
-    applicationId = "com.pyamsoft.tetherfi.companion"
+    applicationId = "io.github.senposage.wireguardtether.companion"
     minSdk = libs.versions.minSdk.get().toInt()
     targetSdk = libs.versions.targetSdk.get().toInt()
-    versionCode = 2
-    versionName = "1.1"
+    versionCode = 1
+    versionName = "1.0.0"
   }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_21
     targetCompatibility = JavaVersion.VERSION_21
     isCoreLibraryDesugaringEnabled = true
   }
-  buildFeatures { compose = true }
+  buildTypes {
+    debug {
+      applicationIdSuffix = ".dev"
+      versionNameSuffix = "-dev"
+    }
+  }
+  buildFeatures {
+    buildConfig = true
+    compose = true
+  }
 }
 
 kotlin { compilerOptions { jvmTarget = JvmTarget.JVM_21 } }

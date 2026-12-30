@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
   ~ Copyright 2026 pyamsoft
+  ~ Modified for Wire Guard Tether.
   ~
   ~ Licensed under the Apache License, Version 2.0 (the "License");
   ~ you may not use this file except in compliance with the License.
@@ -94,7 +95,7 @@
 
     <service
       android:name=".automation.BluetoothAutomationService"
-      android:enabled="@bool/bluetooth_automation_supported"
+      android:enabled="@bool/bluetooth_automation_companion_events"
       tools:targetApi="36"
       android:exported="true"
       android:permission="android.permission.BIND_COMPANION_DEVICE_SERVICE"
@@ -107,7 +108,7 @@
     <service
       android:name=".automation.BluetoothPollingService"
       android:enabled="@bool/bluetooth_automation_supported"
-      tools:targetApi="36"
+      tools:targetApi="34"
       android:exported="false"
       android:foregroundServiceType="connectedDevice"
     />
@@ -116,6 +117,17 @@
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED" />
         <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+      </intent-filter>
+    </receiver>
+
+    <receiver
+      android:name=".automation.BluetoothLinkReceiver"
+      android:enabled="@bool/bluetooth_automation_link_events"
+      tools:targetApi="34"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+        <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
       </intent-filter>
     </receiver>
 
@@ -186,8 +198,8 @@
       android:windowSoftInputMode="adjustPan"
     >
       <intent-filter>
-        <action android:name="com.pyamsoft.tetherfi.action.START" />
-        <action android:name="com.pyamsoft.tetherfi.action.STOP" />
+        <action android:name="io.github.senposage.wireguardtether.action.START" />
+        <action android:name="io.github.senposage.wireguardtether.action.STOP" />
         <category android:name="android.intent.category.DEFAULT" />
       </intent-filter>
     </activity>

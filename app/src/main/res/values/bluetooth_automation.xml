@@ -5,6 +5,7 @@
   <string name="bluetooth_automation_poll_interval">Bluetooth monitoring</string>
   <string name="bluetooth_automation_system_events">System events only</string>
   <string name="bluetooth_automation_system_events_help">Uses Android Bluetooth connection events without periodic checks. Select a polling interval if your device misses a connect or disconnect.</string>
+  <string name="bluetooth_automation_legacy_events_help">Uses Android Bluetooth connection events without periodic checks. On Android 14 and 15, polling can help detect an audio device that is already connected.</string>
   <string name="bluetooth_automation_poll_every">Check every %1$d seconds</string>
   <string name="bluetooth_automation_polling">Checking selected Bluetooth devices every %1$d seconds</string>
   <string name="bluetooth_automation_poll_battery">Screen-off polling uses battery. Allow unrestricted battery use for Wire Guard Tether to keep checks running during deep sleep.</string>
@@ -14,12 +15,12 @@
   <string name="bluetooth_automation_change">Change</string>
   <string name="bluetooth_automation_remove">Remove</string>
   <string name="bluetooth_automation_no_devices">Pair a Bluetooth device in Android settings first.</string>
-  <string name="bluetooth_automation_permission_required">Allow Nearby devices access to choose a paired Bluetooth device.</string>
+  <string name="bluetooth_automation_permission_required">Allow Nearby devices access and any requested Local network access to use Bluetooth automation and start sharing.</string>
+  <string name="bluetooth_automation_allow_permissions">Allow automation permissions</string>
+  <string name="bluetooth_automation_open_permissions">Open app permissions</string>
   <string name="bluetooth_automation_no_more_devices">All paired Bluetooth devices are already selected. Pair another device in Android settings to add it.</string>
   <string name="bluetooth_automation_setup_failed">Could not set up Bluetooth automation. Check that Bluetooth and Location are on, then try again.</string>
   <string name="bluetooth_automation_disable_failed">Could not remove the Bluetooth device. Try again.</string>
   <string name="bluetooth_automation_device">selected Bluetooth device</string>
   <string name="bluetooth_automation_blocked">Bluetooth automation could not start internet sharing. Open Wire Guard Tether to check hotspot setup.</string>
-  <string name="bluetooth_automation_poll_permission_help">Bluetooth polling needs Nearby devices access. Android connection events can still start and stop sharing.</string>
-  <string name="bluetooth_automation_allow_polling">Allow Bluetooth polling</string>
 </resources>

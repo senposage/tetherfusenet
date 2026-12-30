@@ -1,5 +1,6 @@
 <!--
   ~ Copyright 2026 pyamsoft
+  ~ Modified for Wire Guard Tether.
   ~
   ~ Licensed under the Apache License, Version 2.0 (the "License");
   ~ you may not use this file except in compliance with the License.
@@ -18,4 +19,5 @@
   <string
     name="toggle_hotspot_shortcut"
   >Toggle Wire Guard Tether (DEV) Hotspot</string>
+  <string name="shortcut_target_package" translatable="false">io.github.senposage.wireguardtether.dev</string>
 </resources>

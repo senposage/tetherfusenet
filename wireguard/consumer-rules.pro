@@ -1,1 +1,1 @@
--keep class com.pyamsoft.tetherfi.wireguard.WireGuardNative { native <methods>; }
+-keep class io.github.senposage.wireguardtether.wireguard.WireGuardNative { native <methods>; }

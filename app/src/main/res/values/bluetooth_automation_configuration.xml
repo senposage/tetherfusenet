@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <bool name="bluetooth_automation_supported">false</bool>
+  <bool name="bluetooth_automation_companion_events">false</bool>
+  <bool name="bluetooth_automation_link_events">false</bool>
 </resources>
